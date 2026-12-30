@@ -1,0 +1,22 @@
+
+{
+  "name": "CameraApp 撮影ガイド",
+  "short_name": "CameraApp",
+  "description": "撮影時間帯とカメラの推奨設定ガイド",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#11151c",
+  "theme_color": "#11151c",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
