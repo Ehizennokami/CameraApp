@@ -95,8 +95,7 @@ function apiURL(key){
 
   });
 
-  return
-    'https://api.open-meteo.com/v1/forecast?'+p;
+  return 'https://api.open-meteo.com/v1/forecast?'+p;
 }
 
 
