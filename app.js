@@ -1,265 +1,117 @@
-
-(function(){
-
-'use strict';
+(function(){'use strict';
 
 const A=window.Astro;
 const D=window.CameraData;
 const P=window.Presets;
-
 const $=id=>document.getElementById(id);
 const copy=x=>JSON.parse(JSON.stringify(x));
-
-const safe=x=>String(x??'').replace(
-  /[&<>"']/g,
-  c=>({
-    '&':'&amp;',
-    '<':'&lt;',
-    '>':'&gt;',
-    '"':'&quot;',
-    "'":'&#39;'
-  }[c])
-);
-
-
-// ==========================================
-// 初期設定・端末内保存
-// ==========================================
+const safe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const storageKey='CameraApp.v1';
 
 const save=()=>{
-  try{
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify(state)
-    );
-  }catch(e){
-    toast(
-      '端末への保存ができません。バックアップをご利用ください。'
-    );
-  }
+try{
+localStorage.setItem(storageKey,JSON.stringify(state));
+}catch(e){
+toast('端末への保存ができません。バックアップをご利用ください。');
+}
 };
 
 const initial={
-
-  tab:'prep',
-  night:false,
-  location:null,
-  clock:'now',
-
-  manualDate:'',
-  manualHour:12,
-  manualMinute:0,
-
-  gear:copy(D.gear),
-
-  condition:{
-    camera:'r10',
-    mode:'p',
-    subject:'星空',
-    intent:'星を点として撮る',
-    lens:'rf18',
-    mm:18,
-    support:'三脚',
-    weather:'晴天',
-    light:'自然光・屋外',
-    filter:'',
-    hood:'',
-    quality:'4K'
-  },
-
-  dict:{
-    camera:'r10',
-    mode:'p',
-    search:''
-  }
-
+tab:'prep',
+night:false,
+location:null,
+clock:'now',
+manualDate:'',
+manualHour:12,
+manualMinute:0,
+gear:copy(D.gear),
+condition:{
+camera:'r10',
+mode:'p',
+subject:'星空',
+intent:'星を点として撮る',
+lens:'rf18',
+mm:18,
+support:'三脚',
+weather:'晴天',
+light:'自然光・屋外',
+filter:'',
+hood:'',
+quality:'4K'
+},
+dict:{camera:'r10',mode:'p',search:''}
 };
 
 let stored=null;
-
 try{
-  stored=JSON.parse(
-    localStorage.getItem(storageKey)||'null'
-  );
+stored=JSON.parse(localStorage.getItem(storageKey)||'null');
 }catch{}
 
 let state={
-
-  ...initial,
-  ...(stored||{}),
-
-  gear:
-    stored?.gear||initial.gear,
-
-  condition:{
-    ...initial.condition,
-    ...stored?.condition
-  },
-
-  dict:{
-    ...initial.dict,
-    ...stored?.dict
-  },
-
-  tab:'prep'
-
+...initial,
+...(stored||{}),
+gear:stored?.gear||initial.gear,
+condition:{...initial.condition,...stored?.condition},
+dict:{...initial.dict,...stored?.dict},
+tab:'prep'
 };
 
-const gearKeys=[
-  'cameras',
-  'lenses',
-  'filters',
-  'hoods',
-  'accessories'
-];
+const gearKeys=['cameras','lenses','filters','hoods','accessories'];
 
-const validLocation=l=>
-
-  l &&
-  Number.isFinite(l.lat) &&
-  Number.isFinite(l.lon) &&
-  Math.abs(l.lat)<=90 &&
-  Math.abs(l.lon)<=180;
-
-
-// ==========================================
-// 機材データの検証
-// ==========================================
+const validLocation=l=>l&&Number.isFinite(l.lat)&&Number.isFinite(l.lon)&&Math.abs(l.lat)<=90&&Math.abs(l.lon)<=180;
 
 function validateGear(g){
 
-  if(
-    !g ||
-    !gearKeys.every(k=>Array.isArray(g[k]))
-  ){
-    throw Error(
-      '機材データの形式が正しくありません。'
-    );
-  }
+if(!g||!gearKeys.every(k=>Array.isArray(g[k]))){
+throw Error('機材データの形式が正しくありません。');
+}
 
-  const ids=new Set();
+const ids=new Set();
 
-  for(let k of gearKeys){
+for(let k of gearKeys){
+for(let o of g[k]){
 
-    for(let o of g[k]){
+if(!o||typeof o.id!=='string'||!o.id||ids.has(o.id)||typeof o.name!=='string'||!o.name.trim()){
+throw Error('機材IDの重複、または名前の不足があります。');
+}
 
-      if(
-        !o ||
-        typeof o.id!=='string' ||
-        !o.id ||
-        ids.has(o.id) ||
-        typeof o.name!=='string' ||
-        !o.name.trim()
-      ){
-        throw Error(
-          '機材IDの重複、または名前の不足があります。'
-        );
-      }
+ids.add(o.id);
 
-      ids.add(o.id);
+if(k==='cameras'&&!['r10','iphone13','generic','phone-generic'].includes(o.profile)){
+throw Error('カメラのprofileが不正です。');
+}
 
-      if(
+if(k==='cameras'&&['r10','generic'].includes(o.profile)&&(!Number.isFinite(o.crop)||o.crop<=0||!Number.isFinite(o.isoMin)||!Number.isFinite(o.isoMax)||o.isoMin<1||o.isoMax<o.isoMin||!Number.isFinite(o.shutterMax)||o.shutterMax<30)){
+throw Error('カメラ性能の数値を確認してください。');
+}
 
-        k==='cameras' &&
+if(k==='lenses'&&(!Number.isFinite(o.min)||!Number.isFinite(o.max)||!Number.isFinite(o.wide)||!Number.isFinite(o.tele)||o.min<1||o.max<o.min||o.wide<.7||o.wide>32||o.tele<.7||o.tele>32)){
+throw Error('レンズの焦点距離／開放F値を確認してください。');
+}
 
-        ![
-          'r10',
-          'iphone13',
-          'generic',
-          'phone-generic'
-        ].includes(o.profile)
+if(k==='filters'&&(!Number.isFinite(o.stops)||o.stops<0||o.stops>30)){
+throw Error('フィルター減光段数を確認してください。');
+}
 
-      ){
-        throw Error(
-          'カメラのprofileが不正です。'
-        );
-      }
+}
+}
 
-      if(
+if(!g.cameras.length){
+throw Error('カメラを1台以上登録してください。');
+}
 
-        k==='cameras' &&
-        ['r10','generic'].includes(o.profile) &&
-
-        (
-          !Number.isFinite(o.crop) ||
-          o.crop<=0 ||
-          !Number.isFinite(o.isoMin) ||
-          !Number.isFinite(o.isoMax) ||
-          o.isoMin<1 ||
-          o.isoMax<o.isoMin ||
-          !Number.isFinite(o.shutterMax) ||
-          o.shutterMax<30
-        )
-
-      ){
-        throw Error(
-          'カメラ性能の数値を確認してください。'
-        );
-      }
-
-      if(
-
-        k==='lenses' &&
-
-        (
-          !Number.isFinite(o.min) ||
-          !Number.isFinite(o.max) ||
-          !Number.isFinite(o.wide) ||
-          !Number.isFinite(o.tele) ||
-          o.min<1 ||
-          o.max<o.min ||
-          o.wide<.7 ||
-          o.wide>32 ||
-          o.tele<.7 ||
-          o.tele>32
-        )
-
-      ){
-        throw Error(
-          'レンズの焦点距離／開放F値を確認してください。'
-        );
-      }
-
-      if(
-
-        k==='filters' &&
-
-        (
-          !Number.isFinite(o.stops) ||
-          o.stops<0 ||
-          o.stops>30
-        )
-
-      ){
-        throw Error(
-          'フィルター減光段数を確認してください。'
-        );
-      }
-
-    }
-
-  }
-
-  if(!g.cameras.length){
-    throw Error(
-      'カメラを1台以上登録してください。'
-    );
-  }
-
-  return g;
-
+return g;
 }
 
 try{
-  validateGear(state.gear);
+validateGear(state.gear);
 }catch{
-  state.gear=copy(D.gear);
+state.gear=copy(D.gear);
 }
 
 if(state.location?.source==='gps'){
-  state.location.source='saved';
+state.location.source='saved';
 }
 
 let overrides={};
@@ -272,4855 +124,2937 @@ let offline='確認中';
 let lastMinute=-1;
 let gpsTicket=0;
 
-
-// ==========================================
-// 共通画面部品
-// ==========================================
-
 function toast(msg){
-
-  $('toast').textContent=msg;
-  $('toast').style.display='block';
-
-  clearTimeout(toastTimer);
-
-  toastTimer=setTimeout(
-    ()=>$('toast').style.display='none',
-    3400
-  );
-
+$('toast').textContent=msg;
+$('toast').style.display='block';
+clearTimeout(toastTimer);
+toastTimer=setTimeout(()=>$('toast').style.display='none',3400);
 }
 
 function options(items,val){
-
-  return items.map(it=>{
-
-    let [v,l]=
-
-      typeof it==='string'
-
-        ? [it,it]
-
-        : Array.isArray(it)
-
-          ? it
-
-          : [it.value,it.label];
-
-    return '<option value="'+safe(v)+'"'+
-
-      (
-        String(v)===String(val)
-
-          ? ' selected'
-
-          : ''
-      )+
-
-      '>'+safe(l)+'</option>';
-
-  }).join('');
-
+return items.map(it=>{
+let[v,l]=typeof it==='string'?[it,it]:Array.isArray(it)?it:[it.value,it.label];
+return '<option value="'+safe(v)+'"'+(String(v)===String(val)?' selected':'')+'>'+safe(l)+'</option>';
+}).join('');
 }
 
 function select(id,items,val,label){
-
-  return '<div class="field">'+
-
-    '<label for="'+id+'">'+
-      safe(label)+
-    '</label>'+
-
-    '<select id="'+id+'">'+
-      options(items,val)+
-    '</select>'+
-
-  '</div>';
-
+return '<div class="field">'+
+'<label for="'+id+'">'+safe(label)+'</label>'+
+'<select id="'+id+'">'+options(items,val)+'</select>'+
+'</div>';
 }
 
-function input(
-  id,
-  label,
-  value,
-  type='text',
-  attrs=''
-){
-
-  return '<div class="field">'+
-
-    '<label for="'+id+'">'+
-      safe(label)+
-    '</label>'+
-
-    '<input id="'+id+'" type="'+type+
-      '" value="'+safe(value)+'" '+attrs+'>'+
-
-  '</div>';
-
+function input(id,label,value,type='text',attrs=''){
+return '<div class="field">'+
+'<label for="'+id+'">'+safe(label)+'</label>'+
+'<input id="'+id+'" type="'+type+'" value="'+safe(value)+'" '+attrs+'>'+
+'</div>';
 }
 
 function seg(id,items,v){
-
-  return '<div class="seg" id="'+id+'">'+
-
-    items.map(([a,b])=>
-
-      '<button type="button" data-value="'+
-      safe(a)+'" class="'+
-
-      (a===v?'on':'')+
-
-      '" aria-pressed="'+
-
-      (a===v)+
-
-      '">'+safe(b)+'</button>'
-
-    ).join('')+
-
-  '</div>';
-
+return '<div class="seg" id="'+id+'">'+
+items.map(([a,b])=>
+'<button type="button" data-value="'+safe(a)+'" class="'+(a===v?'on':'')+'" aria-pressed="'+(a===v)+'">'+safe(b)+'</button>'
+).join('')+
+'</div>';
 }
 
 function bind(id,event,cb){
-
-  const el=$(id);
-
-  if(el){
-    el.addEventListener(event,cb);
-  }
-
+const el=$(id);
+if(el){
+el.addEventListener(event,cb);
+}
 }
 
 function bindSeg(id,cb){
-
-  $(id)?.querySelectorAll('button')
-    .forEach(b=>
-      b.onclick=()=>cb(b.dataset.value)
-    );
-
+$(id)?.querySelectorAll('button').forEach(b=>b.onclick=()=>cb(b.dataset.value));
 }
 
+const currentT=()=>state.clock==='now'?Date.now():A.fromLocal(state.manualDate,state.manualHour,state.manualMinute);
 
-// ==========================================
-// 日時・位置・天文計算
-// ==========================================
-
-const currentT=()=>
-
-  state.clock==='now'
-
-    ? Date.now()
-
-    : A.fromLocal(
-        state.manualDate,
-        state.manualHour,
-        state.manualMinute
-      );
-
-
-const direction=az=>[
-
-  '北','北東','東','南東',
-  '南','南西','西','北西'
-
-][Math.round(az/45)%8];
-
+const direction=az=>['北','北東','東','南東','南','南西','西','北西'][Math.round(az/45)%8];
 
 const duration=ms=>{
-
-  let m=Math.max(
-    0,
-    Math.ceil(ms/60000)
-  );
-
-  return m>=1440
-
-    ? Math.floor(m/1440)+'日 '+
-      Math.floor(m%1440/60)+'時間'+
-      m%60+'分'
-
-    : m>=60
-
-      ? Math.floor(m/60)+'時間'+
-        m%60+'分'
-
-      : m+'分';
-
+let m=Math.max(0,Math.ceil(ms/60000));
+return m>=1440?
+Math.floor(m/1440)+'日 '+Math.floor(m%1440/60)+'時間'+m%60+'分':
+m>=60?Math.floor(m/60)+'時間'+m%60+'分':m+'分';
 };
 
-
 function skyAt(t=currentT()){
-
-  let l=state.location;
-
-  return validLocation(l)
-
-    ? {
-        sun:A.sun(t,l.lat,l.lon),
-        moon:A.moon(t,l.lat,l.lon)
-      }
-
-    : null;
-
+let l=state.location;
+return validLocation(l)?{
+sun:A.sun(t,l.lat,l.lon),
+moon:A.moon(t,l.lat,l.lon)
+}:null;
 }
-
 
 function ephemeris(t){
 
-  let l=state.location;
+let l=state.location;
 
-  if(!validLocation(l)){
-    return null;
-  }
-
-  let key=
-
-    A.dateKey(t)+'|'+
-    l.lat+'|'+l.lon;
-
-  if(dayCache?.key!==key){
-
-    dayCache={
-      key,
-      data:A.onDay(t,l.lat,l.lon)
-    };
-
-  }
-
-  return dayCache.data;
-
+if(!validLocation(l)){
+return null;
 }
 
+let key=A.dateKey(t)+'|'+l.lat+'|'+l.lon;
+
+if(dayCache?.key!==key){
+dayCache={key,data:A.onDay(t,l.lat,l.lon)};
+}
+
+return dayCache.data;
+}
 
 function locationLabel(){
-
-  let l=state.location;
-
-  if(!validLocation(l)){
-    return '位置情報未取得';
-  }
-
-  return
-
+let l=state.location;
+if(!validLocation(l)){
+return '位置情報未取得';
 }
-
+return
+}
 
 function locLabel(){
 
-  let l=state.location;
+let l=state.location;
 
-  if(!validLocation(l)){
-    return '位置情報未取得';
-  }
-
-  return (l.name?l.name+' · ':'')+
-
-    (
-      l.source==='gps'
-
-        ? '現在のGPS'
-
-        : l.source==='saved'
-
-          ? '前回取得した位置'
-
-          : '手動指定'
-    );
-
+if(!validLocation(l)){
+return '位置情報未取得';
 }
 
+return (l.name?l.name+' · ':'')+
+(l.source==='gps'?'現在のGPS':
+l.source==='saved'?'前回取得した位置':'手動指定');
+
+}
 
 function locText(){
 
-  let l=state.location;
+let l=state.location;
 
-  return validLocation(l)
-
-    ? l.lat.toFixed(4)+'°, '+
-      l.lon.toFixed(4)+'°'+
-
-      (
-        l.source==='gps' &&
-        Number.isFinite(l.accuracy)
-
-          ? '（精度目安 '+
-            Math.round(l.accuracy)+'m）'
-
-          : ''
-      )
-
-    : '位置を取得すると太陽・月を計算できます。';
+return validLocation(l)?
+l.lat.toFixed(4)+'°, '+l.lon.toFixed(4)+'°'+
+(l.source==='gps'&&Number.isFinite(l.accuracy)?
+'（精度目安 '+Math.round(l.accuracy)+'m）':''):
+'位置を取得すると太陽・月を計算できます。';
 
 }
 
 
-// ==========================================
-// 撮影準備タブ
-// ==========================================
+/* 撮影準備 */
 
 function renderPrep(){
 
-  let t=currentT();
+let t=currentT();
 
-  if(!Number.isFinite(t)){
-    state.clock='now';
-    t=Date.now();
-  }
+if(!Number.isFinite(t)){
+state.clock='now';
+t=Date.now();
+}
 
-  let l=state.location;
+let l=state.location;
+let manual=state.clock==='manual';
 
-  let manual=
-    state.clock==='manual';
+$('prep').innerHTML=
+'<div class="flex">'+
+'<h1>撮影準備</h1>'+
+'<span class="pill" id="offlineStatus">'+safe(offline)+'</span>'+
+'</div>'+
 
+'<div class="card hero">'+
 
-  $('prep').innerHTML=
+'<div class="flex wrap">'+
+'<span class="pill" id="prepDate">'+A.dateKey(t)+' JST'+'</span>'+
+'<small id="timeModeText">'+(manual?'指定日時':'現在時刻')+'</small>'+
+'</div>'+
 
-    '<div class="flex">'+
-      '<h1>撮影準備</h1>'+
-      '<span class="pill" id="offlineStatus">'+
-        safe(offline)+
-      '</span>'+
-    '</div>'+
+'<div class="clock" id="clock">--:--:--</div>'+
 
-    '<div class="card hero">'+
+'<div class="flex">'+
+'<div>'+
+'<b id="locLabel">'+safe(locLabel())+'</b>'+
+'<div class="caption" id="locCoords">'+safe(locText())+'</div>'+
+'</div>'+
+'<button class="tiny outline" id="gps">位置取得</button>'+
+'</div>'+
 
-      '<div class="flex wrap">'+
+'<div id="currentHour"></div>'+
+'</div>'+
 
-        '<span class="pill" id="prepDate">'+
-          A.dateKey(t)+' JST'+
-        '</span>'+
+'<div class="card">'+
+'<h2>日時・撮影地点</h2>'+
 
-        '<small id="timeModeText">'+
+seg('clockMode',[
+['now','現在'],
+['manual','日時指定']
+],state.clock)+
 
-          (manual?'指定日時':'現在時刻')+
+(manual?
+'<div class="stack" style="margin-top:12px">'+
 
-        '</small>'+
+input('manualDate','日付（日本標準時）',state.manualDate,'date')+
 
-      '</div>'+
+'<div class="cols">'+
 
-      '<div class="clock" id="clock">'+
-        '--:--:--'+
-      '</div>'+
+select(
+'hour',
+Array.from({length:24},(_,i)=>[String(i),String(i).padStart(2,'0')+'時']),
+String(state.manualHour),
+'時'
+)+
 
-      '<div class="flex">'+
+select(
+'minute',
+Array.from({length:60},(_,i)=>[String(i),String(i).padStart(2,'0')+'分']),
+String(state.manualMinute),
+'分'
+)+
 
-        '<div>'+
+'</div></div>':'')+
 
-          '<b id="locLabel">'+
-            safe(locLabel())+
-          '</b>'+
+'<div class="line"></div>'+
 
-          '<div class="caption" id="locCoords">'+
-            safe(locText())+
-          '</div>'+
+'<details id="locationDetails">'+
+'<summary>撮影地点を手動指定</summary>'+
+'<div class="stack" style="margin-top:12px">'+
 
-        '</div>'+
+select('cityPreset',[
+['','選択せず座標入力'],
+['tokyo','東京（概略）'],
+['saitama','さいたま市（概略）'],
+['nagano','長野市（概略）'],
+['achi','阿智村中心部（概略）'],
+['shizuoka','静岡市（概略）']
+],'','地点の候補')+
 
-        '<button class="tiny outline" id="gps">'+
-          '位置取得'+
-        '</button>'+
+input('locName','地点名（任意）',l?.name||'')+
 
-      '</div>'+
+'<div class="cols">'+
+input('lat','緯度',l?.lat??'','number','step="any" min="-90" max="90" placeholder="35.8"')+
+input('lon','経度',l?.lon??'','number','step="any" min="-180" max="180" placeholder="139.6"')+
+'</div>'+
 
-      '<div id="currentHour"></div>'+
+'<button id="applyLoc" class="primary">この地点で計算</button>'+
 
-    '</div>'+
+'<small>'+
+'地名は手動入力。気象取得を許可した場合のみ、丸めた座標をOpen-Meteoへ送信します。'+
+'</small>'+
 
+'</div></details>'+
 
-    '<div class="card">'+
+'<div class="caption" id="geoMessage">'+safe(geoMessage)+'</div>'+
 
-      '<h2>日時・撮影地点</h2>'+
+'</div>'+
 
-      seg(
+'<div id="daily"></div>'+
 
-        'clockMode',
+'<div class="card">'+
+'<h2>計算について</h2>'+
+'<div class="caption">'+
+'日時は日本標準時（JST）です。'+
+'地平線を基準とした近似計算で、地形・建物・雲・大気の変動は反映しません。'+
+'ピンクアワーは太陽高度＋2〜−4°の候補時間、マジックアワーは＋6〜−6°と定義します。'+
+'各アワーの定義は統一されていません。'+
+'月の出入りなどの時刻は数分以上ずれる場合があります。'+
+'</div></div>';
 
-        [
-          ['now','現在'],
-          ['manual','日時指定']
-        ],
+bind('gps','click',()=>getGPS(true));
 
-        state.clock
+bindSeg('clockMode',v=>{
 
-      )+
+state.clock=v;
 
-      (
+if(v==='manual'){
+let now=Date.now();
+let p=A.timeParts(now);
+state.manualDate=A.dateKey(now);
+state.manualHour=p.h;
+state.manualMinute=p.m;
+}
 
-        manual
+changeContext();
 
-          ? '<div class="stack" style="margin-top:12px">'+
+});
 
-              input(
-                'manualDate',
-                '日付（日本標準時）',
-                state.manualDate,
-                'date'
-              )+
+['manualDate','hour','minute'].forEach(id=>bind(id,'change',e=>{
 
-              '<div class="cols">'+
+if(id==='manualDate'&&!e.target.value){
+return;
+}
 
-                select(
-                  'hour',
+if(id==='manualDate'){
+state.manualDate=e.target.value;
+}else if(id==='hour'){
+state.manualHour=Number(e.target.value);
+}else{
+state.manualMinute=Number(e.target.value);
+}
 
-                  Array.from(
-                    {length:24},
-                    (_,i)=>[
-                      String(i),
-                      String(i).padStart(2,'0')+'時'
-                    ]
-                  ),
+changeContext();
 
-                  String(state.manualHour),
+}));
 
-                  '時'
-                )+
+bind('cityPreset','change',e=>{
 
-                select(
-                  'minute',
+const p={
+tokyo:['東京（概略）',35.681,139.767],
+saitama:['さいたま市（概略）',35.861,139.646],
+nagano:['長野市（概略）',36.648,138.194],
+achi:['阿智村中心部（概略）',35.443,137.747],
+shizuoka:['静岡市（概略）',34.975,138.383]
+}[e.target.value];
 
-                  Array.from(
-                    {length:60},
-                    (_,i)=>[
-                      String(i),
-                      String(i).padStart(2,'0')+'分'
-                    ]
-                  ),
+if(p){
+$('locName').value=p[0];
+$('lat').value=p[1];
+$('lon').value=p[2];
+}
 
-                  String(state.manualMinute),
+});
 
-                  '分'
-                )+
+bind('applyLoc','click',()=>{
 
-              '</div>'+
+if(!$('lat').value.trim()||!$('lon').value.trim()){
+toast('緯度と経度を入力してください。');
+return;
+}
 
-            '</div>'
+let loc={
+lat:Number($('lat').value),
+lon:Number($('lon').value),
+name:$('locName').value.trim(),
+source:'manual',
+at:Date.now()
+};
 
-          : ''
+if(!validLocation(loc)){
+toast('緯度−90〜90、経度−180〜180の範囲で入力してください。');
+return;
+}
 
-      )+
+gpsTicket++;
+state.location=loc;
+geoMessage='手動指定の地点を使用中';
+changeContext();
 
-      '<div class="line"></div>'+
+});
 
-      '<details id="locationDetails">'+
-
-        '<summary>撮影地点を手動指定</summary>'+
-
-        '<div class="stack" style="margin-top:12px">'+
-
-          select(
-
-            'cityPreset',
-
-            [
-              ['','選択せず座標入力'],
-              ['tokyo','東京（概略）'],
-              ['saitama','さいたま市（概略）'],
-              ['nagano','長野市（概略）'],
-              ['achi','阿智村中心部（概略）'],
-              ['shizuoka','静岡市（概略）']
-            ],
-
-            '',
-
-            '地点の候補'
-
-          )+
-
-          input(
-            'locName',
-            '地点名（任意）',
-            l?.name||''
-          )+
-
-          '<div class="cols">'+
-
-            input(
-              'lat',
-              '緯度',
-              l?.lat??'',
-              'number',
-              'step="any" min="-90" max="90" placeholder="35.8"'
-            )+
-
-            input(
-              'lon',
-              '経度',
-              l?.lon??'',
-              'number',
-              'step="any" min="-180" max="180" placeholder="139.6"'
-            )+
-
-          '</div>'+
-
-          '<button id="applyLoc" class="primary">'+
-            'この地点で計算'+
-          '</button>'+
-
-          '<small>'+
-            '地名は手動入力。座標は端末内にのみ保持し、外部へ送信しません。'+
-          '</small>'+
-
-        '</div>'+
-
-      '</details>'+
-
-      '<div class="caption" id="geoMessage">'+
-        safe(geoMessage)+
-      '</div>'+
-
-    '</div>'+
-
-    '<div id="daily"></div>'+
-
-    '<div class="card">'+
-
-      '<h2>計算について</h2>'+
-
-      '<div class="caption">'+
-
-        '日時は日本標準時（JST）です。'+
-        '地平線を基準とした近似計算で、地形・建物・雲・大気の変動は反映しません。'+
-        'ピンクアワーは太陽高度＋2〜−4°の候補時間、マジックアワーは＋6〜−6°と定義します。'+
-        '各アワーの定義は統一されていません。'+
-        '月の出入りなどの時刻は数分以上ずれる場合があります。'+
-
-      '</div>'+
-
-    '</div>';
-
-
-  bind(
-    'gps',
-    'click',
-    ()=>getGPS(true)
-  );
-
-
-  bindSeg('clockMode',v=>{
-
-    state.clock=v;
-
-    if(v==='manual'){
-
-      let now=Date.now();
-      let p=A.timeParts(now);
-
-      state.manualDate=A.dateKey(now);
-      state.manualHour=p.h;
-      state.manualMinute=p.m;
-
-    }
-
-    changeContext();
-
-  });
-
-
-  ['manualDate','hour','minute']
-    .forEach(id=>bind(id,'change',e=>{
-
-      if(
-        id==='manualDate' &&
-        !e.target.value
-      ){
-        return;
-      }
-
-      if(id==='manualDate'){
-
-        state.manualDate=e.target.value;
-
-      }else if(id==='hour'){
-
-        state.manualHour=Number(
-          e.target.value
-        );
-
-      }else{
-
-        state.manualMinute=Number(
-          e.target.value
-        );
-
-      }
-
-      changeContext();
-
-    }));
-
-
-  bind('cityPreset','change',e=>{
-
-    const p={
-
-      tokyo:[
-        '東京（概略）',
-        35.681,
-        139.767
-      ],
-
-      saitama:[
-        'さいたま市（概略）',
-        35.861,
-        139.646
-      ],
-
-      nagano:[
-        '長野市（概略）',
-        36.648,
-        138.194
-      ],
-
-      achi:[
-        '阿智村中心部（概略）',
-        35.443,
-        137.747
-      ],
-
-      shizuoka:[
-        '静岡市（概略）',
-        34.975,
-        138.383
-      ]
-
-    }[e.target.value];
-
-    if(p){
-
-      $('locName').value=p[0];
-      $('lat').value=p[1];
-      $('lon').value=p[2];
-
-    }
-
-  });
-
-
-  bind('applyLoc','click',()=>{
-
-    if(
-      !$('lat').value.trim() ||
-      !$('lon').value.trim()
-    ){
-
-      toast('緯度と経度を入力してください。');
-      return;
-
-    }
-
-    let loc={
-
-      lat:Number($('lat').value),
-      lon:Number($('lon').value),
-
-      name:$('locName').value.trim(),
-
-      source:'manual',
-
-      at:Date.now()
-
-    };
-
-    if(!validLocation(loc)){
-
-      toast(
-        '緯度−90〜90、経度−180〜180の範囲で入力してください。'
-      );
-
-      return;
-
-    }
-
-    gpsTicket++;
-
-    state.location=loc;
-
-    geoMessage='手動指定の地点を使用中';
-
-    changeContext();
-
-  });
-
-
-  updatePrep(true);
+updatePrep(true);
 
 }
 
 
-// ==========================================
-// GPSの取得
-// ==========================================
+/* GPS取得 */
 
 function getGPS(user=false){
 
-  if(!navigator.geolocation){
+if(!navigator.geolocation){
 
-    geoMessage=
-      '位置情報機能が利用できません。手動指定してください。';
+geoMessage='位置情報機能が利用できません。手動指定してください。';
 
-    if(user){
-      toast(geoMessage);
-    }
+if(user){
+toast(geoMessage);
+}
 
-    updatePrep();
-
-    return;
-
-  }
-
-
-  const ticket=++gpsTicket;
-
-  geoMessage='GPS取得中…';
-
-  if($('geoMessage')){
-    $('geoMessage').textContent=geoMessage;
-  }
-
-  if($('gps')){
-    $('gps').disabled=true;
-  }
-
-
-  navigator.geolocation.getCurrentPosition(
-
-    pos=>{
-
-      if(ticket!==gpsTicket){
-        return;
-      }
-
-      state.location={
-
-        lat:pos.coords.latitude,
-
-        lon:pos.coords.longitude,
-
-        accuracy:pos.coords.accuracy,
-
-        source:'gps',
-
-        at:Date.now(),
-
-        name:''
-
-      };
-
-      geoMessage=
-
-        '取得済み · '+
-
-        A.fmt(Date.now());
-
-      changeContext(false);
-
-      if(user){
-        toast('現在地を取得しました。');
-      }
-
-    },
-
-    err=>{
-
-      if(ticket!==gpsTicket){
-        return;
-      }
-
-      geoMessage=
-
-        err.code===1
-
-          ? '位置情報の許可がありません。設定を確認するか、手動指定してください。'
-
-          : '位置情報を取得できません。前回の位置または手動指定を使用してください。';
-
-
-      if($('gps')){
-        $('gps').disabled=false;
-      }
-
-      if($('geoMessage')){
-        $('geoMessage').textContent=geoMessage;
-      }
-
-      if(user){
-        toast(geoMessage);
-      }
-
-      updatePrep();
-
-    },
-
-    {
-      enableHighAccuracy:true,
-      timeout:12000,
-      maximumAge:0
-    }
-
-  );
+updatePrep();
+return;
 
 }
 
+const ticket=++gpsTicket;
+geoMessage='GPS取得中…';
+
+if($('geoMessage')){
+$('geoMessage').textContent=geoMessage;
+}
+
+if($('gps')){
+$('gps').disabled=true;
+}
+
+navigator.geolocation.getCurrentPosition(pos=>{
+
+if(ticket!==gpsTicket){
+return;
+}
+
+state.location={
+lat:pos.coords.latitude,
+lon:pos.coords.longitude,
+accuracy:pos.coords.accuracy,
+source:'gps',
+at:Date.now(),
+name:''
+};
+
+geoMessage='取得済み · '+A.fmt(Date.now());
+
+changeContext(false);
+
+if(user){
+toast('現在地を取得しました。');
+}
+
+},err=>{
+
+if(ticket!==gpsTicket){
+return;
+}
+
+geoMessage=err.code===1?
+'位置情報の許可がありません。設定を確認するか、手動指定してください。':
+'位置情報を取得できません。前回の位置または手動指定を使用してください。';
+
+if($('gps')){
+$('gps').disabled=false;
+}
+
+if($('geoMessage')){
+$('geoMessage').textContent=geoMessage;
+}
+
+if(user){
+toast(geoMessage);
+}
+
+updatePrep();
+
+},{
+enableHighAccuracy:true,
+timeout:12000,
+maximumAge:0
+});
+
+}
 
 function changeContext(){
 
-  dayCache=null;
-  overrides={};
+dayCache=null;
+overrides={};
+save();
 
-  save();
-
-  if(state.tab==='prep'){
-
-    renderPrep();
-
-  }else if(state.tab==='recommend'){
-
-    renderRec();
-
-  }else if($('locLabel')){
-
-    updatePrep(true);
-
-  }
-
+if(state.tab==='prep'){
+renderPrep();
+}else if(state.tab==='recommend'){
+renderRec();
+}else if($('locLabel')){
+updatePrep(true);
 }
 
+}
 
 function formatWindow(w,t){
-
-  return A.fmt(w.start,t)+
-    ' ～ '+A.fmt(w.end,t);
-
+return A.fmt(w.start,t)+' ～ '+A.fmt(w.end,t);
 }
-
 
 function activeWindow(b,t){
-
-  return b.all.find(
-    w=>w.start<=t && w.end>t
-  );
-
+return b.all.find(w=>w.start<=t&&w.end>t);
 }
-
 
 function nextWindow(b,t){
-
-  return b.all.find(
-    w=>w.start>t
-  );
-
+return b.all.find(w=>w.start>t);
 }
-
 
 function hourStatus(b,t){
 
-  const a=activeWindow(b,t);
+const a=activeWindow(b,t);
 
-  if(a){
-
-    return {
-      label:'終了まで '+duration(a.end-t),
-      active:true
-    };
-
-  }
-
-  let n=nextWindow(b,t);
-
-  return {
-
-    label:
-
-      n
-
-        ? 'あと '+duration(n.start-t)
-
-        : '該当なし',
-
-    active:false
-
-  };
-
+if(a){
+return {label:'終了まで '+duration(a.end-t),active:true};
 }
 
+let n=nextWindow(b,t);
+
+return {
+label:n?'あと '+duration(n.start-t):'該当なし',
+active:false
+};
+
+}
 
 function drawMetrics(entries){
 
-  return '<div class="metrics">'+
+return '<div class="metrics">'+
 
-    entries.map(
-      ([label,value,extra])=>
+entries.map(([label,value,extra])=>
+'<div class="metric">'+
+'<small>'+safe(label)+'</small>'+
+'<strong>'+safe(value)+'</strong>'+
+(extra?'<div class="caption">'+safe(extra)+'</div>':'')+
+'</div>'
+).join('')+
 
-        '<div class="metric">'+
-
-          '<small>'+safe(label)+'</small>'+
-
-          '<strong>'+safe(value)+'</strong>'+
-
-          (
-
-            extra
-
-              ? '<div class="caption">'+
-                  safe(extra)+
-                '</div>'
-
-              : ''
-
-          )+
-
-        '</div>'
-
-    ).join('')+
-
-  '</div>';
+'</div>';
 
 }
 
 
-// ==========================================
-// 時間帯の自動更新
-// ==========================================
+/* 撮影準備の更新 */
 
 function updatePrep(full=false){
 
-  if(!$('clock')){
-    return;
-  }
+if(!$('clock')){
+return;
+}
 
-  let t=currentT();
+let t=currentT();
 
-  if(!Number.isFinite(t)){
-    return;
-  }
+if(!Number.isFinite(t)){
+return;
+}
 
-  let p=A.timeParts(t);
+let p=A.timeParts(t);
 
-  $('clock').textContent=
+$('clock').textContent=
+[p.h,p.m,p.s].map(n=>String(n).padStart(2,'0')).join(':');
 
-    [p.h,p.m,p.s]
+$('prepDate').textContent=A.dateKey(t)+' JST';
 
-      .map(n=>String(n).padStart(2,'0'))
+$('locLabel').textContent=locLabel();
+$('locCoords').textContent=locText();
 
-      .join(':');
+let d=ephemeris(t);
+let s=skyAt(t);
+let minute=Math.floor(t/60000);
 
-  $('prepDate').textContent=
+if(!d||!s){
 
-    A.dateKey(t)+' JST';
+$('currentHour').innerHTML=
+'<div class="status-hero">'+
+'<span class="caption">現在の撮影時間帯</span>'+
+'<div class="hour-name">位置情報が必要です</div>'+
+'<small>GPSを許可するか、地点を指定してください。</small>'+
+'</div>';
 
-  $('locLabel').textContent=locLabel();
+$('daily').innerHTML='';
+return;
 
-  $('locCoords').textContent=locText();
+}
 
+if(!full&&lastMinute===minute){
+return;
+}
 
-  let d=ephemeris(t);
+lastMinute=minute;
 
-  let s=skyAt(t);
+let active=d.windows.filter(b=>activeWindow(b,t));
 
-  let minute=Math.floor(t/60000);
+let principal=active.find(b=>
+['gold','blue','nautical','astro','night'].includes(b.id)
+);
 
+let a=principal&&activeWindow(principal,t);
 
-  if(!d||!s){
+let next=d.windows
+.filter(b=>['gold','blue','pink','night'].includes(b.id))
+.map(b=>({b,w:nextWindow(b,t)}))
+.filter(x=>x.w)
+.sort((a,b)=>a.w.start-b.w.start)[0];
 
-    $('currentHour').innerHTML=
+let others=active.filter(b=>
+b!==principal&&['pink','magic'].includes(b.id)
+);
 
-      '<div class="status-hero">'+
+let main=A.regime(s.sun.alt);
 
-        '<span class="caption">'+
-          '現在の撮影時間帯'+
-        '</span>'+
+let color=principal?
+'var(--'+({
+gold:'gold',
+blue:'blue',
+nautical:'sea',
+astro:'sea',
+night:'blue'
+}[principal.id]||'accent')+')':
+'var(--text)';
 
-        '<div class="hour-name">'+
-          '位置情報が必要です'+
-        '</div>'+
+$('currentHour').innerHTML=
 
-        '<small>'+
-          'GPSを許可するか、地点を指定してください。'+
-        '</small>'+
+'<div class="status-hero">'+
 
-      '</div>';
+'<div class="caption">'+
+(state.clock==='now'?'現在の撮影時間帯':'指定時刻の撮影時間帯')+
+'</div>'+
 
-    $('daily').innerHTML='';
+'<div class="hour-name" style="color:'+color+'">'+safe(main)+'</div>'+
 
-    return;
+(others.length?
+'<div class="caption">同時に：'+
+others.map(b=>safe(b.name)+(b.id==='pink'?'（候補）':'')).join(' ・ ')+
+'</div>':'' )+
 
-  }
+(a?
 
+'<div style="margin-top:4px"><b>'+
+'終了まで '+duration(a.end-t)+
+'</b></div>'+
 
-  if(!full && lastMinute===minute){
-    return;
-  }
+'<div class="progress"><i style="width:'+
+Math.max(0,Math.min(100,100*(t-a.start)/(a.end-a.start)))+
+'%"></i></div>':'' )+
 
-  lastMinute=minute;
+(next?
+'<div class="caption" style="margin-top:7px">'+
+safe(next.b.name)+(next.b.id==='pink'?'（候補）':'')+
+'まで あと'+duration(next.w.start-t)+
+'（'+A.fmt(next.w.start,t)+'）'+
+'</div>':'' )+
 
+'</div>';
 
-  let active=d.windows.filter(
-    b=>activeWindow(b,t)
-  );
 
+let rows=d.windows.map(b=>{
 
-  let principal=active.find(
+let st=hourStatus(b,t);
+let ww=b.today.map(w=>formatWindow(w,t));
 
-    b=>[
-      'gold',
-      'blue',
-      'nautical',
-      'astro',
-      'night'
-    ].includes(b.id)
+return '<div class="hour-row" style="--c:'+b.color+'">'+
 
-  );
+'<div class="hour-bar"></div>'+
 
+'<div>'+
 
-  let a=
+'<b>'+safe(b.name)+(b.id==='pink'?'（候補）':'')+'</b>'+
 
-    principal &&
+(ww.length?
+ww.map(v=>'<small>'+safe(v)+'</small>').join(''):
+'<small>本日該当なし</small>')+
 
-    activeWindow(principal,t);
+'<small>'+safe(b.desc)+'</small>'+
 
+'</div>'+
 
-  let next=d.windows.filter(
+'<div class="hour-status '+(st.active?'active':'')+'">'+
 
-    b=>[
-      'gold',
-      'blue',
-      'pink',
-      'night'
-    ].includes(b.id)
+(st.active?'● ':'')+safe(st.label)+
 
-  )
+'</div></div>';
 
-    .map(b=>({
-      b,
-      w:nextWindow(b,t)
-    }))
+}).join('');
 
-    .filter(x=>x.w)
 
-    .sort(
-      (a,b)=>a.w.start-b.w.start
-    )[0];
+let phaseName=
 
+s.moon.phase<15||s.moon.phase>=345?'新月付近':
+s.moon.phase<75?'満ちていく月':
+s.moon.phase<105?'上弦付近':
+s.moon.phase<165?'満ちていく月':
+s.moon.phase<195?'満月付近':
+s.moon.phase<255?'欠けていく月':
+s.moon.phase<285?'下弦付近':
+'欠けていく月';
 
-  let others=active.filter(
 
-    b=>b!==principal &&
+$('daily').innerHTML=
 
-    ['pink','magic'].includes(b.id)
+'<div class="card">'+
 
-  );
+'<div class="section-title">'+
+'<h2>本日の撮影時間帯</h2>'+
+'<small>JST</small>'+
+'</div>'+
 
+'<div class="timeline-wrap">'+
 
-  let main=A.regime(s.sun.alt);
+'<div class="timeline">'+
 
+d.timeline.map(x=>
+'<div style="width:'+(x.n/144*100)+'%;background:'+x.color+'"></div>'
+).join('')+
 
-  let color=
+'</div>'+
 
-    principal
+'<i class="now-marker" style="left:'+((t-d.base)/A.DAY*100)+'%"></i>'+
 
-      ? 'var(--'+(
+'</div>'+
 
-          {
-            gold:'gold',
-            blue:'blue',
-            nautical:'sea',
-            astro:'sea',
-            night:'blue'
-          }[principal.id]||'accent'
+'<div class="time-labels">'+
+'<span>00:00</span>'+
+'<span>06:00</span>'+
+'<span>12:00</span>'+
+'<span>18:00</span>'+
+'<span>24:00</span>'+
+'</div>'+
 
-        )+')'
+'<div class="line"></div>'+
 
-      : 'var(--text)';
+rows+
 
+'</div>'+
 
-  $('currentHour').innerHTML=
+'<div class="prep-grid">'+
 
-    '<div class="status-hero">'+
+'<div class="card">'+
 
-      '<div class="caption">'+
+'<h2>太陽</h2>'+
 
-        (
-          state.clock==='now'
+drawMetrics([
 
-            ? '現在の撮影時間帯'
+['日の出',A.fmt(d.sun.rise,t)],
+['日の入り',A.fmt(d.sun.set,t)],
+['太陽高度',s.sun.alt.toFixed(1)+'°'],
 
-            : '指定時刻の撮影時間帯'
-        )+
+['方角',
+s.sun.az.toFixed(0)+'°',
+direction(s.sun.az)],
 
-      '</div>'+
+['天文薄明終了（夕）',A.fmt(d.astro.set,t)],
+['天文薄明開始（朝）',A.fmt(d.astro.rise,t)]
 
-      '<div class="hour-name" style="color:'+
-        color+'">'+
+])+
 
-        safe(main)+
+'</div>'+
 
-      '</div>'+
+'<div class="card">'+
 
-      (
+'<h2>月</h2>'+
 
-        others.length
+drawMetrics([
 
-          ? '<div class="caption">'+
+['月齢（概算）',s.moon.age.toFixed(1),phaseName],
 
-              '同時に：'+
+['照明率',Math.round(s.moon.illum*100)+'%'],
 
-              others.map(
+['月の出',A.fmt(d.moon.rise,t)],
 
-                b=>safe(b.name)+
+['月の入り',A.fmt(d.moon.set,t)],
 
-                  (
-                    b.id==='pink'
+['月高度',
+s.moon.alt.toFixed(1)+'°',
+s.moon.alt>0?'地平線上':'地平線下'],
 
-                      ? '（候補）'
+['方向',
+s.moon.az.toFixed(0)+'°',
+direction(s.moon.az)]
 
-                      : ''
-                  )
+])+
 
-              ).join(' ・ ')+
+'</div></div>'+
 
-            '</div>'
+'<div class="card" style="margin-top:13px">'+
 
-          : ''
+'<button id="gotoRec" class="primary" style="width:100%">'+
 
-      )+
+'この撮影条件で推奨設定を確認'+
 
-      (
+'</button></div>';
 
-        a
-
-          ? '<div style="margin-top:4px"><b>'+
-
-              '終了まで '+
-              duration(a.end-t)+
-
-            '</b></div>'+
-
-            '<div class="progress"><i style="width:'+
-
-              Math.max(
-                0,
-                Math.min(
-                  100,
-                  100*(t-a.start)/(a.end-a.start)
-                )
-              )+
-
-            '%"></i></div>'
-
-          : ''
-
-      )+
-
-      (
-
-        next
-
-          ? '<div class="caption" style="margin-top:7px">'+
-
-              safe(next.b.name)+
-
-              (
-                next.b.id==='pink'
-                  ? '（候補）'
-                  : ''
-              )+
-
-              'まで あと'+
-
-              duration(next.w.start-t)+
-
-              '（'+
-                A.fmt(next.w.start,t)+
-              '）'+
-
-            '</div>'
-
-          : ''
-
-      )+
-
-    '</div>';
-
-
-  let rows=d.windows.map(b=>{
-
-    let st=hourStatus(b,t);
-
-    let ww=b.today.map(
-      w=>formatWindow(w,t)
-    );
-
-    return '<div class="hour-row" style="--c:'+
-      b.color+'">'+
-
-      '<div class="hour-bar"></div>'+
-
-      '<div>'+
-
-        '<b>'+safe(b.name)+
-
-          (
-            b.id==='pink'
-              ? '（候補）'
-              : ''
-          )+
-
-        '</b>'+
-
-        (
-
-          ww.length
-
-            ? ww.map(
-                v=>'<small>'+safe(v)+'</small>'
-              ).join('')
-
-            : '<small>本日該当なし</small>'
-
-        )+
-
-        '<small>'+
-          safe(b.desc)+
-        '</small>'+
-
-      '</div>'+
-
-      '<div class="hour-status '+
-
-        (st.active?'active':'')+
-
-      '">'+
-
-        (st.active?'● ':'')+
-
-        safe(st.label)+
-
-      '</div>'+
-
-    '</div>';
-
-  }).join('');
-
-
-  let phaseName=
-
-    s.moon.phase<15 ||
-    s.moon.phase>=345
-
-      ? '新月付近'
-
-    : s.moon.phase<75
-
-      ? '満ちていく月'
-
-    : s.moon.phase<105
-
-      ? '上弦付近'
-
-    : s.moon.phase<165
-
-      ? '満ちていく月'
-
-    : s.moon.phase<195
-
-      ? '満月付近'
-
-    : s.moon.phase<255
-
-      ? '欠けていく月'
-
-    : s.moon.phase<285
-
-      ? '下弦付近'
-
-    : '欠けていく月';
-
-
-  $('daily').innerHTML=
-
-    '<div class="card">'+
-
-      '<div class="section-title">'+
-
-        '<h2>本日の撮影時間帯</h2>'+
-
-        '<small>JST</small>'+
-
-      '</div>'+
-
-      '<div class="timeline-wrap">'+
-
-        '<div class="timeline">'+
-
-          d.timeline.map(
-
-            x=>'<div style="width:'+
-
-              (x.n/144*100)+
-
-              '%;background:'+
-
-              x.color+
-
-            '"></div>'
-
-          ).join('')+
-
-        '</div>'+
-
-        '<i class="now-marker" style="left:'+
-
-          ((t-d.base)/A.DAY*100)+
-
-        '%"></i>'+
-
-      '</div>'+
-
-      '<div class="time-labels">'+
-        '<span>00:00</span>'+
-        '<span>06:00</span>'+
-        '<span>12:00</span>'+
-        '<span>18:00</span>'+
-        '<span>24:00</span>'+
-      '</div>'+
-
-      '<div class="line"></div>'+
-
-      rows+
-
-    '</div>'+
-
-
-    '<div class="prep-grid">'+
-
-      '<div class="card">'+
-
-        '<h2>太陽</h2>'+
-
-        drawMetrics([
-
-          [
-            '日の出',
-            A.fmt(d.sun.rise,t)
-          ],
-
-          [
-            '日の入り',
-            A.fmt(d.sun.set,t)
-          ],
-
-          [
-            '太陽高度',
-            s.sun.alt.toFixed(1)+'°'
-          ],
-
-          [
-            '方角',
-            s.sun.az.toFixed(0)+'°',
-            direction(s.sun.az)
-          ],
-
-          [
-            '天文薄明終了（夕）',
-            A.fmt(d.astro.set,t)
-          ],
-
-          [
-            '天文薄明開始（朝）',
-            A.fmt(d.astro.rise,t)
-          ]
-
-        ])+
-
-      '</div>'+
-
-
-      '<div class="card">'+
-
-        '<h2>月</h2>'+
-
-        drawMetrics([
-
-          [
-            '月齢（概算）',
-            s.moon.age.toFixed(1),
-            phaseName
-          ],
-
-          [
-            '照明率',
-            Math.round(s.moon.illum*100)+'%'
-          ],
-
-          [
-            '月の出',
-            A.fmt(d.moon.rise,t)
-          ],
-
-          [
-            '月の入り',
-            A.fmt(d.moon.set,t)
-          ],
-
-          [
-            '月高度',
-            s.moon.alt.toFixed(1)+'°',
-
-            s.moon.alt>0
-
-              ? '地平線上'
-
-              : '地平線下'
-          ],
-
-          [
-            '方向',
-            s.moon.az.toFixed(0)+'°',
-            direction(s.moon.az)
-          ]
-
-        ])+
-
-      '</div>'+
-
-    '</div>'+
-
-
-    '<div class="card" style="margin-top:13px">'+
-
-      '<button id="gotoRec" class="primary" style="width:100%">'+
-
-        'この撮影条件で推奨設定を確認'+
-
-      '</button>'+
-
-    '</div>';
-
-
-  bind(
-    'gotoRec',
-    'click',
-    ()=>go('recommend')
-  );
+bind('gotoRec','click',()=>go('recommend'));
 
 }
 
 
-// ==========================================
-// 撮影機材と撮影条件
-// ==========================================
+/* 撮影機材 */
 
 function camera(){
 
-  return state.gear.cameras.find(
-
-    i=>i.id===state.condition.camera
-
-  )||state.gear.cameras[0];
+return state.gear.cameras.find(
+i=>i.id===state.condition.camera
+)||state.gear.cameras[0];
 
 }
-
 
 function phone(c){
 
-  return c.profile==='iphone13' ||
-
-    c.profile==='phone-generic';
+return c.profile==='iphone13'||c.profile==='phone-generic';
 
 }
-
 
 function lensList(cam){
 
-  return state.gear.lenses.filter(
-
-    x=>!cam.mount ||
-
-      x.mount===cam.mount ||
-
-      cam.mount==='汎用' ||
-
-      x.mount==='汎用'
-
-  );
+return state.gear.lenses.filter(
+x=>!cam.mount||x.mount===cam.mount||
+cam.mount==='汎用'||x.mount==='汎用'
+);
 
 }
-
 
 function validateCondition(){
 
-  let c=state.condition;
+let c=state.condition;
+let cam=camera();
 
-  let cam=camera();
+c.camera=cam.id;
 
-  c.camera=cam.id;
+if(!P.subjects[c.mode]){
+c.mode='p';
+}
 
+let subjects=P.subjects[c.mode];
 
-  if(!P.subjects[c.mode]){
-    c.mode='p';
-  }
+if(!subjects[c.subject]){
+c.subject=Object.keys(subjects)[0];
+}
 
+if(!subjects[c.subject].includes(c.intent)){
+c.intent=subjects[c.subject][0];
+}
 
-  let subjects=P.subjects[c.mode];
+let ll=lensList(cam);
 
+if(!phone(cam)){
 
-  if(!subjects[c.subject]){
+let l=ll.find(x=>x.id===c.lens)||ll[0];
 
-    c.subject=Object.keys(subjects)[0];
+c.lens=l?.id||'';
 
-  }
-
-
-  if(!subjects[c.subject].includes(c.intent)){
-
-    c.intent=subjects[c.subject][0];
-
-  }
-
-
-  let ll=lensList(cam);
-
-
-  if(!phone(cam)){
-
-    let l=ll.find(
-      x=>x.id===c.lens
-    )||ll[0];
-
-    c.lens=l?.id||'';
-
-    if(l){
-
-      c.mm=Math.max(
-
-        l.min,
-
-        Math.min(
-          l.max,
-          Number(c.mm)||l.min
-        )
-
-      );
-
-    }
-
-  }
-
-
-  if(
-    !state.gear.filters.some(
-      x=>x.id===c.filter
-    )
-  ){
-
-    c.filter='';
-
-  }
-
-
-  if(
-    !state.gear.hoods.some(
-      x=>x.id===c.hood
-    )
-  ){
-
-    c.hood='';
-
-  }
-
-  return cam;
+if(l){
+c.mm=Math.max(l.min,Math.min(l.max,Number(c.mm)||l.min));
+}
 
 }
 
+if(!state.gear.filters.some(x=>x.id===c.filter)){
+c.filter='';
+}
+
+if(!state.gear.hoods.some(x=>x.id===c.hood)){
+c.hood='';
+}
+
+return cam;
+
+}
 
 function chooseCondition(id,val){
 
-  let c=state.condition;
+let c=state.condition;
 
-  c[id]=val;
+c[id]=val;
 
+if(id==='camera'){
+state.dict.camera=val;
+state.dict.search='';
+}
 
-  if(id==='camera'){
+if(id==='mode'){
+state.dict.mode=val;
+state.dict.search='';
+}
 
-    state.dict.camera=val;
-    state.dict.search='';
+if(id==='camera'||id==='lens'){
 
-  }
+let cam=camera();
 
+let l=lensList(cam).find(v=>v.id===val)||lensList(cam)[0];
 
-  if(id==='mode'){
+if(l){
+c.mm=l.min;
+}
 
-    state.dict.mode=val;
-    state.dict.search='';
+if(id==='camera'){
+c.filter='';
+c.hood='';
+}
 
-  }
+}
 
+if(id==='subject'){
+c.intent=P.subjects[c.mode][c.subject][0];
+}
 
-  if(id==='camera'||id==='lens'){
-
-    let cam=camera();
-
-    let l=lensList(cam).find(
-      v=>v.id===val
-    )||lensList(cam)[0];
-
-    if(l){
-      c.mm=l.min;
-    }
-
-    if(id==='camera'){
-      c.filter='';
-      c.hood='';
-    }
-
-  }
-
-
-  if(id==='subject'){
-
-    c.intent=
-
-      P.subjects[c.mode][c.subject][0];
-
-  }
-
-
-  overrides={};
-
-  save();
-
-  renderRec();
+overrides={};
+save();
+renderRec();
 
 }
 
 
-// ==========================================
-// 推奨設定タブ
-// ==========================================
+/* 推奨設定 */
 
 function showContext(){
 
-  let t=currentT();
+let t=currentT();
+let s=skyAt(t);
 
-  let s=skyAt(t);
+return '<div class="flex wrap">'+
 
-  return '<div class="flex wrap">'+
+'<span class="caption" id="recTime">'+
 
-    '<span class="caption" id="recTime">'+
+safe(
+A.dateKey(t)+' '+A.fmt(t)+' JST · '+
+(state.clock==='now'?'現在':'指定日時')
+)+
 
-      safe(
+'</span>'+
 
-        A.dateKey(t)+' '+
+'<button id="editContext" class="tiny outline">日時・地点</button>'+
 
-        A.fmt(t)+' JST · '+
+'<button id="recalc" class="tiny outline">再計算</button>'+
 
-        (
+'</div>'+
 
-          state.clock==='now'
+'<div class="caption" id="recLocation">'+
 
-            ? '現在'
+safe(locLabel())+
 
-            : '指定日時'
+(s?
+' ／ '+safe(A.regime(s.sun.alt))+
+' ／ 太陽 '+s.sun.alt.toFixed(1)+'°':
+'（未反映）')+
 
-        )
-
-      )+
-
-    '</span>'+
-
-    '<button id="editContext" class="tiny outline">'+
-      '日時・地点'+
-    '</button>'+
-
-    '<button id="recalc" class="tiny outline">'+
-      '再計算'+
-    '</button>'+
-
-  '</div>'+
-
-  '<div class="caption" id="recLocation">'+
-
-    safe(locLabel())+
-
-    (
-
-      s
-
-        ? ' ／ '+safe(A.regime(s.sun.alt))+
-
-          ' ／ 太陽 '+s.sun.alt.toFixed(1)+'°'
-
-        : '（未反映）'
-
-    )+
-
-  '</div>';
+'</div>';
 
 }
-
 
 function renderRec(){
 
-  let cam=validateCondition();
+let cam=validateCondition();
+let c=state.condition;
 
-  let c=state.condition;
+let ph=phone(cam);
+let ll=lensList(cam);
+let l=ll.find(x=>x.id===c.lens);
 
-  let ph=phone(cam);
+$('recommend').innerHTML=
 
-  let ll=lensList(cam);
+'<div class="flex">'+
+'<h1>推奨設定</h1>'+
+'<span class="pill">'+safe(cam.name)+'</span>'+
+'</div>'+
 
-  let l=ll.find(x=>x.id===c.lens);
+'<div class="card">'+
 
+showContext()+
 
-  $('recommend').innerHTML=
+'<div class="line"></div>'+
 
-    '<div class="flex">'+
+seg('captureMode',[
+['p','静止画'],
+['v','動画']
+],c.mode)+
 
-      '<h1>推奨設定</h1>'+
+'<div class="stack" style="margin-top:13px">'+
 
-      '<span class="pill">'+
-        safe(cam.name)+
-      '</span>'+
+select(
+'cameraSelect',
+state.gear.cameras.map(x=>[x.id,x.name]),
+c.camera,
+'撮影機材'
+)+
 
-    '</div>'+
+'<div class="controls-grid">'+
 
-    '<div class="card">'+
+select('subject',Object.keys(P.subjects[c.mode]),c.subject,'撮影対象')+
 
-      showContext()+
+select('intent',P.subjects[c.mode][c.subject],c.intent,'撮影意図')+
 
-      '<div class="line"></div>'+
+'</div>'+
 
-      seg(
+(!ph?
 
-        'captureMode',
+select(
+'lens',
+ll.length?ll.map(x=>[x.id,x.name]):[['','対応レンズ未登録']],
+c.lens,
+'使用レンズ'
+)+
 
-        [
-          ['p','静止画'],
-          ['v','動画']
-        ],
+(l?
 
-        c.mode
+'<div class="field">'+
 
-      )+
+'<div class="flex">'+
+'<label for="focal" class="label">実焦点距離</label>'+
+'<b id="focalLabel">'+c.mm+' mm</b>'+
+'</div>'+
 
-      '<div class="stack" style="margin-top:13px">'+
+'<input id="focal" type="range" min="'+l.min+'" max="'+l.max+'" step="1" value="'+c.mm+'" '+(l.min===l.max?'disabled':'')+'>'+
 
-        select(
+'<small>'+
+'推定開放F'+P.lensAperture(l,c.mm)+
+'・35mm判換算 '+Math.round(c.mm*cam.crop)+'mm'+
+'</small>'+
 
-          'cameraSelect',
+'</div>':'' )+
 
-          state.gear.cameras.map(
-            x=>[x.id,x.name]
-          ),
+'<div class="controls-grid">'+
 
-          c.camera,
+select(
+'filter',
+[['','なし'],...state.gear.filters.map(x=>[x.id,x.name])],
+c.filter,
+'フィルター'
+)+
 
-          '撮影機材'
+select(
+'hood',
+[['','なし'],...state.gear.hoods.map(x=>[x.id,x.name])],
+c.hood,
+'フード'
+)+
 
-        )+
+'</div>':
 
-        '<div class="controls-grid">'+
+'<small>iPhone標準カメラの操作を表示します。</small>')+
 
-          select(
+'<div class="controls-grid">'+
 
-            'subject',
+select('support',['手持ち','一脚','三脚'],c.support,'撮影方法')+
 
-            Object.keys(P.subjects[c.mode]),
+select(
+'weather',
+['晴天','薄曇り','曇天','雨','雪','霧'],
+c.weather,
+'天候（手動変更可）'
+)+
 
-            c.subject,
+select(
+'light',
+['自然光・屋外','街灯・照明あり','室内','暗い人工照明','逆光'],
+c.light,
+'光源・撮影環境'
+)+
 
-            '撮影対象'
+(c.mode==='v'?
 
-          )+
+select('quality',[
+['4K','4K優先'],
+['FHD','Full HD優先']
+],c.quality,'希望画質'):
 
-          select(
+'')+
 
-            'intent',
+'</div></div></div>'+
 
-            P.subjects[c.mode][c.subject],
+'<div id="recResult"></div>';
 
-            c.intent,
 
-            '撮影意図'
+bind('editContext','click',()=>go('prep'));
 
-          )+
+bind('recalc','click',()=>{
 
-        '</div>'+
+overrides={};
+computeResult();
+drawResult();
 
+toast('現在の条件で再計算しました。');
 
-        (
+});
 
-          !ph
+bindSeg('captureMode',v=>chooseCondition('mode',v));
 
-            ? select(
+const fields={
 
-                'lens',
+cameraSelect:'camera',
+subject:'subject',
+intent:'intent',
+lens:'lens',
+filter:'filter',
+hood:'hood',
+support:'support',
+weather:'weather',
+light:'light',
+quality:'quality'
 
-                ll.length
+};
 
-                  ? ll.map(x=>[x.id,x.name])
+Object.entries(fields).forEach(
+([id,key])=>bind(id,'change',e=>chooseCondition(key,e.target.value))
+);
 
-                  : [['','対応レンズ未登録']],
+bind('focal','input',e=>{
+$('focalLabel').textContent=e.target.value+' mm';
+});
 
-                c.lens,
+bind('focal','change',e=>chooseCondition('mm',Number(e.target.value)));
 
-                '使用レンズ'
-
-              )+
-
-              (
-
-                l
-
-                  ? '<div class="field">'+
-
-                      '<div class="flex">'+
-
-                        '<label for="focal" class="label">'+
-                          '実焦点距離'+
-                        '</label>'+
-
-                        '<b id="focalLabel">'+
-                          c.mm+' mm'+
-                        '</b>'+
-
-                      '</div>'+
-
-                      '<input id="focal" type="range" min="'+
-                        l.min+'" max="'+
-                        l.max+'" step="1" value="'+
-                        c.mm+'" '+
-
-                        (l.min===l.max?'disabled':'')+
-
-                      '>'+
-
-                      '<small>'+
-
-                        '推定開放F'+
-                        P.lensAperture(l,c.mm)+
-
-                        '・35mm判換算 '+
-
-                        Math.round(c.mm*cam.crop)+
-                        'mm'+
-
-                      '</small>'+
-
-                    '</div>'
-
-                  : ''
-
-              )+
-
-              '<div class="controls-grid">'+
-
-                select(
-                  'filter',
-
-                  [
-                    ['','なし'],
-
-                    ...state.gear.filters.map(
-                      x=>[x.id,x.name]
-                    )
-                  ],
-
-                  c.filter,
-
-                  'フィルター'
-                )+
-
-                select(
-                  'hood',
-
-                  [
-                    ['','なし'],
-
-                    ...state.gear.hoods.map(
-                      x=>[x.id,x.name]
-                    )
-                  ],
-
-                  c.hood,
-
-                  'フード'
-                )+
-
-              '</div>'
-
-            : '<small>'+
-                'iPhone標準カメラの操作を表示します。'+
-              '</small>'
-
-        )+
-
-
-        '<div class="controls-grid">'+
-
-          select(
-
-            'support',
-
-            ['手持ち','一脚','三脚'],
-
-            c.support,
-
-            '撮影方法'
-
-          )+
-
-          select(
-
-            'weather',
-
-            [
-              '晴天',
-              '薄曇り',
-              '曇天',
-              '雨',
-              '雪',
-              '霧'
-            ],
-
-            c.weather,
-
-            '天候（手動）'
-
-          )+
-
-          select(
-
-            'light',
-
-            [
-              '自然光・屋外',
-              '街灯・照明あり',
-              '室内',
-              '暗い人工照明',
-              '逆光'
-            ],
-
-            c.light,
-
-            '光源・撮影環境'
-
-          )+
-
-          (
-
-            c.mode==='v'
-
-              ? select(
-
-                  'quality',
-
-                  [
-                    ['4K','4K優先'],
-                    ['FHD','Full HD優先']
-                  ],
-
-                  c.quality,
-
-                  '希望画質'
-
-                )
-
-              : ''
-
-          )+
-
-        '</div>'+
-
-      '</div>'+
-
-    '</div>'+
-
-    '<div id="recResult"></div>';
-
-
-  bind(
-    'editContext',
-    'click',
-    ()=>go('prep')
-  );
-
-
-  bind('recalc','click',()=>{
-
-    overrides={};
-
-    computeResult();
-
-    drawResult();
-
-    toast('現在の条件で再計算しました。');
-
-  });
-
-
-  bindSeg(
-
-    'captureMode',
-
-    v=>chooseCondition('mode',v)
-
-  );
-
-
-  const fields={
-
-    cameraSelect:'camera',
-    subject:'subject',
-    intent:'intent',
-    lens:'lens',
-    filter:'filter',
-    hood:'hood',
-    support:'support',
-    weather:'weather',
-    light:'light',
-    quality:'quality'
-
-  };
-
-
-  Object.entries(fields).forEach(
-
-    ([id,key])=>bind(
-
-      id,
-
-      'change',
-
-      e=>chooseCondition(key,e.target.value)
-
-    )
-
-  );
-
-
-  bind('focal','input',e=>{
-
-    $('focalLabel').textContent=
-
-      e.target.value+' mm';
-
-  });
-
-
-  bind(
-
-    'focal',
-
-    'change',
-
-    e=>chooseCondition(
-      'mm',
-      Number(e.target.value)
-    )
-
-  );
-
-
-  computeResult();
-
-  drawResult();
+computeResult();
+drawResult();
 
 }
 
 
-// ==========================================
-// 対応する機種の辞典
-// ==========================================
+/* 辞典項目の抽出 */
 
 function dictList(profile,mode){
 
-  const actual=
+const actual=
+profile==='r10'||profile==='generic'?'r10':'iphone13';
 
-    profile==='r10' ||
-    profile==='generic'
+const generic=
+profile==='generic'||profile==='phone-generic';
 
-      ? 'r10'
+let list=D.dictionary.filter(
+x=>x.profile===actual&&(x.scope==='b'||x.scope===mode)
+);
 
-      : 'iphone13';
+if(generic){
 
+let basic=profile==='generic'?
 
-  const generic=
+[
+'mode','ss','aperture','iso','ec','wb','meter',
+'focus','hist','level','quality','af','drive','is'
+]:
 
-    profile==='generic' ||
+['phoneEV','phoneLock','phoneGrid','phoneFormat'];
 
-    profile==='phone-generic';
+list=list.filter(x=>basic.includes(x.id));
 
+}
 
-  let list=D.dictionary.filter(
-
-    x=>x.profile===actual &&
-
-      (
-        x.scope==='b' ||
-        x.scope===mode
-      )
-
-  );
-
-
-  if(generic){
-
-    let basic=
-
-      profile==='generic'
-
-        ? [
-
-            'mode','ss','aperture',
-            'iso','ec','wb',
-            'meter','focus','hist',
-            'level','quality','af',
-            'drive','is'
-
-          ]
-
-        : [
-
-            'phoneEV',
-            'phoneLock',
-            'phoneGrid',
-            'phoneFormat'
-
-          ];
-
-
-    list=list.filter(
-
-      x=>basic.includes(x.id)
-
-    );
-
-  }
-
-  return list;
+return list;
 
 }
 
 
-// ==========================================
-// 推奨値の計算
-// ==========================================
+/* 推奨値の計算・気象情報連携 */
 
 function computeResult(){
 
-  let cam=camera();
+let cam=camera();
 
-  let c=state.condition;
+let c={
 
-  let l=state.gear.lenses.find(
-    x=>x.id===c.lens
-  );
+...state.condition,
 
-  let f=state.gear.filters.find(
-    x=>x.id===c.filter
-  );
+weather:
+window.CameraWeather?.effectiveWeather(
+state.condition.weather
+)??state.condition.weather
 
-  let h=state.gear.hoods.find(
-    x=>x.id===c.hood
-  );
+};
 
+let l=state.gear.lenses.find(x=>x.id===c.lens);
 
-  if(!phone(cam)&&!l){
+let f=state.gear.filters.find(x=>x.id===c.filter);
 
-    result=null;
+let h=state.gear.hoods.find(x=>x.id===c.hood);
 
-    return;
+if(!phone(cam)&&!l){
 
-  }
+result=null;
+return;
 
+}
 
-  result=P.calculate(
+result=P.calculate(
 
-    c,
+c,
+cam,
+phone(cam)?null:l,
+phone(cam)?null:f,
+phone(cam)?null:h,
+skyAt()
 
-    cam,
+);
 
-    phone(cam)?null:l,
-
-    phone(cam)?null:f,
-
-    phone(cam)?null:h,
-
-    skyAt()
-
-  );
+result.weatherUsed=c.weather;
 
 }
 
 
-// ==========================================
-// 推奨値と詳細設定の表示
-// ==========================================
+/* 詳細設定 */
 
 function rowHTML(item,row){
 
-  if(!row){
-    return '';
-  }
+if(!row){
+return '';
+}
 
+const selected=
+overrides[item.id]??row.raw??row.value;
 
-  const selected=
+const list=row.options||[];
 
-    overrides[item.id]??
+const showChoices=list.length>0;
 
-    row.raw??
+let inputHtml='';
 
-    row.value;
+if(showChoices){
 
+let opts=[...list];
 
-  const list=row.options||[];
+if(!opts.some(v=>v.value===String(selected))){
 
-  const showChoices=list.length>0;
+opts.unshift({
+value:String(selected),
+label:String(row.value)
+});
 
-  let inputHtml='';
+}
 
+if(!opts.some(o=>o.value===String(row.raw??row.value))){
 
-  if(showChoices){
+opts.unshift({
+value:String(row.raw??row.value),
+label:String(row.value)
+});
 
-    let opts=[...list];
+}
 
+inputHtml=
 
-    if(
+'<label class="caption" for="override-'+item.id+'">試しに変更</label>'+
 
-      !opts.some(
-        v=>v.value===String(selected)
-      )
+'<select id="override-'+item.id+'" data-override="'+item.id+'">'+
 
-    ){
+options(opts,selected)+
 
-      opts.unshift({
+'</select>'+
 
-        value:String(selected),
+'<p id="change-'+item.id+'">'+
 
-        label:String(row.value)
+safe(
+overrides[item.id]!==undefined?
+effectText(item.id,overrides[item.id]):
+'変更時の影響： '+item.effect
+)+
 
-      });
+'</p>';
 
-    }
+}
 
+return '<div class="setting-row">'+
 
-    if(
+'<div class="flex">'+
+'<b>'+safe(item.name)+'</b>'+
+'<span class="recval">'+safe(row.value)+'</span>'+
+'</div>'+
 
-      !opts.some(
-        o=>o.value===String(row.raw??row.value)
-      )
+'<p>'+safe(row.reason)+'</p>'+
 
-    ){
+'<details>'+
 
-      opts.unshift({
+'<summary>設定の意味・変更による影響</summary>'+
 
-        value:String(row.raw??row.value),
+'<p>'+safe(item.role)+'</p>'+
 
-        label:String(row.value)
+inputHtml+
 
-      });
+(!showChoices?'<p>'+safe(item.effect)+'</p>':'')+
 
-    }
+'<p><b>注意：</b>'+safe(item.caution)+'</p>'+
 
+'<p><b>設定場所：</b>'+safe(item.where)+'</p>'+
 
-    inputHtml=
+'<button type="button" class="tiny outline" data-dict-link="'+item.id+'">'+
+'辞典で確認'+
+'</button>'+
 
-      '<label class="caption" for="override-'+
-        item.id+'">'+
-
-        '試しに変更'+
-
-      '</label>'+
-
-      '<select id="override-'+
-        item.id+'" data-override="'+
-        item.id+'">'+
-
-        options(opts,selected)+
-
-      '</select>'+
-
-      '<p id="change-'+item.id+'">'+
-
-        safe(
-
-          overrides[item.id]!==undefined
-
-            ? effectText(
-                item.id,
-                overrides[item.id]
-              )
-
-            : '変更時の影響： '+item.effect
-
-        )+
-
-      '</p>';
-
-  }
-
-
-  return '<div class="setting-row">'+
-
-    '<div class="flex">'+
-
-      '<b>'+safe(item.name)+'</b>'+
-
-      '<span class="recval">'+
-        safe(row.value)+
-      '</span>'+
-
-    '</div>'+
-
-    '<p>'+safe(row.reason)+'</p>'+
-
-    '<details>'+
-
-      '<summary>'+
-        '設定の意味・変更による影響'+
-      '</summary>'+
-
-      '<p>'+safe(item.role)+'</p>'+
-
-      inputHtml+
-
-      (
-
-        !showChoices
-
-          ? '<p>'+safe(item.effect)+'</p>'
-
-          : ''
-
-      )+
-
-      '<p><b>注意：</b>'+
-        safe(item.caution)+
-      '</p>'+
-
-      '<p><b>設定場所：</b>'+
-        safe(item.where)+
-      '</p>'+
-
-      '<button type="button" class="tiny outline" data-dict-link="'+
-        item.id+'">'+
-
-        '辞典で確認'+
-
-      '</button>'+
-
-    '</details>'+
-
-  '</div>';
+'</details></div>';
 
 }
 
 
-// ==========================================
-// 変更した場合の効果
-// ==========================================
+/* 設定変更時の効果 */
 
 function effectText(id,val){
 
-  let original=result?.rows[id];
+let original=result?.rows[id];
 
-  let e=result?.exposure;
+let e=result?.exposure;
 
+if(e&&['ss','aperture','iso'].includes(id)){
 
-  if(
+let n=Number(val);
+let orig=Number(original.raw);
 
-    e &&
+let delta=
 
-    ['ss','aperture','iso'].includes(id)
+id==='ss'?Math.log2(n/orig):
 
-  ){
+id==='aperture'?2*Math.log2(orig/n):
 
-    let n=Number(val);
-
-    let orig=Number(original.raw);
-
-    let delta=
-
-      id==='ss'
-
-        ? Math.log2(n/orig)
-
-      : id==='aperture'
-
-        ? 2*Math.log2(orig/n)
-
-      : Math.log2(n/orig);
+Math.log2(n/orig);
 
 
-    let detail=
+let detail=
 
-      id==='ss'
+id==='ss'?
 
-        ? (
+(n>orig?
+'長い露光で動き・ブレが増えます。':
+'短い露光で動き・ブレを抑えます。'):
 
-            n>orig
+id==='aperture'?
 
-              ? '長い露光で動き・ブレが増えます。'
+(n>orig?
+'被写界深度が広くなり、入射光が減ります。':
+'背景がぼけやすく、入射光が増えます。'):
 
-              : '短い露光で動き・ブレを抑えます。'
-
-          )
-
-      : id==='aperture'
-
-        ? (
-
-            n>orig
-
-              ? '被写界深度が広くなり、入射光が減ります。'
-
-              : '背景がぼけやすく、入射光が増えます。'
-
-          )
-
-      : 'ISOは入射光量を変えません。';
+'ISOは入射光量を変えません。';
 
 
-    return Math.abs(delta)<.001
+return Math.abs(delta)<.001?
 
-      ? '推奨値と同じ。'
+'推奨値と同じ。':
 
-      : '他を固定した仕上がりの明るさ '+
+'他を固定した仕上がりの明るさ '+
+(delta>0?'+':'')+
+delta.toFixed(2)+'EV。'+detail;
 
-        (delta>0?'+':'')+
+}
 
-        delta.toFixed(2)+'EV。'+
+if(id==='wb'){
 
-        detail;
+return Number(val)===Number(original.raw)?
 
-  }
+'推奨値と同じ。':
 
+Number(val)>Number(original.raw)?
 
-  if(id==='wb'){
+'暖色寄りの色になります。':
 
-    return Number(val)===Number(original.raw)
+'寒色寄りの色になります。';
 
-      ? '推奨値と同じ。'
+}
 
-      : Number(val)>Number(original.raw)
+if(id==='shutter'&&val==='電子シャッター'){
 
-        ? '暖色寄りの色になります。'
+return '振動を抑えますが、ローリング歪み・縞・バルブ等の制限があります。';
 
-        : '寒色寄りの色になります。';
+}
 
-  }
+if(id==='movieIS'&&val!=='切'){
 
+return '手ブレを抑えますが、画角が狭くなります。';
 
-  if(
-    id==='shutter' &&
-    val==='電子シャッター'
-  ){
+}
 
-    return '振動を抑えますが、ローリング歪み・縞・バルブ等の制限があります。';
+if(id==='longNR'&&val==='する'){
 
-  }
+return '長秒露光後に処理を行い、撮影間隔が約2倍になる場合があります。';
 
+}
 
-  if(id==='movieIS'&&val!=='切'){
+const item=D.dictionary.find(x=>x.id===id);
 
-    return '手ブレを抑えますが、画角が狭くなります。';
+return '選択：'+val+'。'+
 
-  }
-
-
-  if(id==='longNR'&&val==='する'){
-
-    return '長秒露光後に処理を行い、撮影間隔が約2倍になる場合があります。';
-
-  }
-
-
-  const item=D.dictionary.find(
-    x=>x.id===id
-  );
-
-
-  return '選択：'+val+'。'+
-
-    (item?.effect||'')+' '+
-
-    (item?.caution||'');
+(item?.effect||'')+' '+(item?.caution||'');
 
 }
 
 
-// ==========================================
-// 推奨設定結果
-// ==========================================
+/* 推奨設定結果 */
 
 function drawResult(){
 
-  let out=$('recResult');
+let out=$('recResult');
 
-  let cam=camera();
+let cam=camera();
 
-  let c=state.condition;
+let c=state.condition;
 
+if(!result){
 
-  if(!result){
+out.innerHTML=
+'<div class="notice">'+
+'対応レンズが未登録です。右上の機材管理から追加してください。'+
+'</div>';
 
-    out.innerHTML=
+return;
 
-      '<div class="notice">'+
+}
 
-        '対応レンズが未登録です。右上の機材管理から追加してください。'+
+let entries=dictList(cam.profile,c.mode).filter(
+i=>result.rows[i.id]
+);
 
-      '</div>';
+let groups=[...new Set(entries.map(i=>i.group))];
 
-    return;
+let summary=result.summary.map(([name,val])=>
 
-  }
+'<div class="value-box">'+
 
+'<span>'+safe(name)+'</span>'+
 
-  let entries=
+'<strong>'+safe(val)+'</strong>'+
 
-    dictList(cam.profile,c.mode)
+'</div>'
 
-      .filter(i=>result.rows[i.id]);
+).join('');
 
 
-  let groups=[
+out.innerHTML=
 
-    ...new Set(entries.map(i=>i.group))
+'<div class="card hero">'+
 
-  ];
+'<div class="section-title">'+
 
+'<h2>撮影開始時の推奨値</h2>'+
 
-  let summary=result.summary.map(
+'<span class="pill">'+safe(c.subject)+'</span>'+
 
-    ([name,val])=>
+'</div>'+
 
-      '<div class="value-box">'+
+'<div id="resultSummary" class="value-grid">'+
 
-        '<span>'+safe(name)+'</span>'+
+summary+
 
-        '<strong>'+safe(val)+'</strong>'+
+'</div>'+
 
-      '</div>'
+'<div class="caption">'+
 
-  ).join('');
+safe(c.intent)+' ・ '+
 
+safe(c.support)+' ・ '+
 
-  out.innerHTML=
+safe(result.weatherUsed??c.weather)+
 
-    '<div class="card hero">'+
+'</div>'+
 
-      '<div class="section-title">'+
+'<div id="exposureDelta"></div>'+
 
-        '<h2>撮影開始時の推奨値</h2>'+
+(result.exposure?
 
-        '<span class="pill">'+
-          safe(c.subject)+
-        '</span>'+
+'<div class="line"></div>'+
 
-      '</div>'+
+'<div class="cols">'+
 
-      '<div id="resultSummary" class="value-grid">'+
+'<div>'+
 
-        summary+
+'<small>WB</small>'+
 
-      '</div>'+
+'<div><b>'+result.exposure.wb+'K</b></div>'+
 
-      '<div class="caption">'+
+'</div>'+
 
-        safe(c.intent)+' ・ '+
+'<div>'+
 
-        safe(c.support)+' ・ '+
+'<small>環境光の推定（EV100）</small>'+
 
-        safe(c.weather)+
+'<div><b>'+result.exposure.ev.toFixed(1)+'</b></div>'+
 
-      '</div>'+
+'</div></div>':
 
-      '<div id="exposureDelta"></div>'+
+'')+
 
-      (
+(result.exposure?.mbMin?
 
-        result.exposure
+'<div class="caption" style="margin-top:8px">'+
 
-          ? '<div class="line"></div>'+
+'標準IPB／タイムラプスALL-Iの概算 '+
 
-            '<div class="cols">'+
+result.exposure.mbMin+
 
-              '<div>'+
+' MB/分（10分：約 '+
 
-                '<small>WB</small>'+
+(result.exposure.mbMin*10/1000).toFixed(1)+
 
-                '<div><b>'+
-                  result.exposure.wb+'K'+
-                '</b></div>'+
+' GB、SDR基準）'+
 
-              '</div>'+
+'</div>':
 
-              '<div>'+
+'')+
 
-                '<small>'+
-                  '環境光の推定（EV100）'+
-                '</small>'+
+'</div>'+
 
-                '<div><b>'+
+(result.warnings.length?
 
-                  result.exposure.ev.toFixed(1)+
+'<div class="notice">'+
 
-                '</b></div>'+
+result.warnings.map(w=>'<p>• '+safe(w)+'</p>').join('')+
 
-              '</div>'+
+'</div>':
 
-            '</div>'
+'')+
 
-          : ''
+'<div class="card">'+
 
-      )+
+'<h2>現地での調整</h2>'+
 
-      (
+'<div class="stack">'+
 
-        result.exposure?.mbMin
+'<div>'+
 
-          ? '<div class="caption" style="margin-top:8px">'+
+'<b>暗い／明るい</b>'+
 
-              '標準IPB／タイムラプスALL-Iの概算 '+
+'<div class="caption">'+
 
-              result.exposure.mbMin+
+(phone(cam)?
 
-              ' MB/分（10分：約 '+
+'露出補正を上下し、明部と暗部を確認します。':
 
-              (
-                result.exposure.mbMin*10/1000
-              ).toFixed(1)+
+'露出計・ヒストグラムで調整。F値を小さく、SSを長くすると入射光が増えます。ISOを上げると仕上がりが明るくなります。')+
 
-              ' GB、SDR基準）'+
+'</div></div>'+
 
-            '</div>'
+'<div>'+
 
-          : ''
+'<b>ブレる／流れる</b>'+
 
-      )+
+'<div class="caption">'+
 
-    '</div>'+
+(phone(cam)?
 
+'1xと三脚を試し、AE/AFロックやナイトモードを確認。':
 
-    (
+'SSを短くし、必要ならISOを調整してください。三脚でも星の自転による移動は止まりません。')+
 
-      result.warnings.length
+'</div></div>'+
 
-        ? '<div class="notice">'+
+'<small>'+
 
-            result.warnings.map(
+'日時・天候から現地の実際の照度は判断できません。'+
 
-              w=>'<p>• '+safe(w)+'</p>'
+'推奨値は撮影開始時の目安です。'+
 
-            ).join('')+
+'アプリからカメラ本体の設定は変更しません。'+
 
-          '</div>'
+'</small>'+
 
-        : ''
+'</div></div>'+
 
-    )+
+'<div class="flex">'+
 
+'<h2 style="margin:0">詳細設定</h2>'+
 
-    '<div class="card">'+
+'<button class="tiny outline" id="resetOverrides">'+
 
-      '<h2>現地での調整</h2>'+
+'試し変更をリセット'+
 
-      '<div class="stack">'+
+'</button></div>'+
 
-        '<div>'+
+'<div class="caption">'+
 
-          '<b>暗い／明るい</b>'+
+'各項目を開くと設定の役割・調整効果・場所を確認できます。'+
 
-          '<div class="caption">'+
+'</div>'+
 
-            (
+groups.map(g=>
 
-              phone(cam)
+'<details class="setting-group" '+
 
-                ? '露出補正を上下し、明部と暗部を確認します。'
+(['基本露出','画角・露出','動画'].includes(g)?'open':'')+
 
-                : '露出計・ヒストグラムで調整。F値を小さく、SSを長くすると入射光が増えます。ISOを上げると仕上がりが明るくなります。'
+'>'+
 
-            )+
+'<summary>'+safe(g)+' <span class="caption">'+
 
-          '</div>'+
+entries.filter(i=>i.group===g).length+
 
-        '</div>'+
+'項目</span></summary>'+
 
-        '<div>'+
+entries.filter(i=>i.group===g).map(i=>
 
-          '<b>ブレる／流れる</b>'+
+rowHTML(i,result.rows[i.id])
 
-          '<div class="caption">'+
+).join('')+
 
-            (
+'</details>'
 
-              phone(cam)
+).join('');
 
-                ? '1xと三脚を試し、AE/AFロックやナイトモードを確認。'
 
-                : 'SSを短くし、必要ならISOを調整してください。三脚でも星の自転による移動は止まりません。'
+bind('resetOverrides','click',()=>{
 
-            )+
+overrides={};
 
-          '</div>'+
+drawResult();
 
-        '</div>'+
+toast('推奨値に戻しました。');
 
-        '<small>'+
+});
 
-          '日時・天候から現地の実際の照度は判断できません。'+
-          '推奨値は撮影開始時の目安です。'+
-          'アプリからカメラ本体の設定は変更しません。'+
+out.querySelectorAll('[data-override]').forEach(e=>e.onchange=()=>{
 
-        '</small>'+
+let id=e.dataset.override;
 
-      '</div>'+
+overrides[id]=e.value;
 
-    '</div>'+
+$('change-'+id).textContent=effectText(id,e.value);
 
+updateExposureDelta();
 
-    '<div class="flex">'+
+});
 
-      '<h2 style="margin:0">詳細設定</h2>'+
+out.querySelectorAll('[data-dict-link]').forEach(e=>e.onclick=()=>{
 
-      '<button class="tiny outline" id="resetOverrides">'+
+state.dict.camera=cam.id;
+state.dict.mode=c.mode;
 
-        '試し変更をリセット'+
+state.dict.search=D.dictionary.find(
+i=>i.id===e.dataset.dictLink
+)?.name||'';
 
-      '</button>'+
+go('dictionary');
 
-    '</div>'+
+});
 
-
-    '<div class="caption">'+
-
-      '各項目を開くと設定の役割・調整効果・場所を確認できます。'+
-
-    '</div>'+
-
-
-    groups.map(g=>
-
-      '<details class="setting-group" '+
-
-        (
-
-          [
-            '基本露出',
-            '画角・露出',
-            '動画'
-          ].includes(g)
-
-            ? 'open'
-
-            : ''
-
-        )+
-
-      '>'+
-
-        '<summary>'+
-
-          safe(g)+
-
-          ' <span class="caption">'+
-
-            entries.filter(i=>i.group===g).length+
-
-            '項目'+
-
-          '</span>'+
-
-        '</summary>'+
-
-        entries.filter(i=>i.group===g)
-
-          .map(i=>rowHTML(i,result.rows[i.id]))
-
-          .join('')+
-
-      '</details>'
-
-    ).join('');
-
-
-  bind('resetOverrides','click',()=>{
-
-    overrides={};
-
-    drawResult();
-
-    toast('推奨値に戻しました。');
-
-  });
-
-
-  out.querySelectorAll('[data-override]')
-    .forEach(e=>e.onchange=()=>{
-
-      let id=e.dataset.override;
-
-      overrides[id]=e.value;
-
-      $('change-'+id).textContent=
-
-        effectText(id,e.value);
-
-      updateExposureDelta();
-
-    });
-
-
-  out.querySelectorAll('[data-dict-link]')
-    .forEach(e=>e.onclick=()=>{
-
-      state.dict.camera=cam.id;
-
-      state.dict.mode=c.mode;
-
-      state.dict.search=
-
-        D.dictionary.find(
-
-          i=>i.id===e.dataset.dictLink
-
-        )?.name||'';
-
-      go('dictionary');
-
-    });
-
-
-  updateExposureDelta();
+updateExposureDelta();
 
 }
 
 
-// ==========================================
-// 露出変更量・設定の組み合わせ確認
-// ==========================================
+/* 露出の変更量 */
 
 function updateExposureDelta(){
 
-  let e=result?.exposure;
+let e=result?.exposure;
 
-  let box=$('exposureDelta');
+let box=$('exposureDelta');
 
-  if(!box||!e){
-    return;
-  }
+if(!box||!e){
+return;
+}
 
+let t=Number(overrides.ss??e.t);
+let f=Number(overrides.aperture??e.f);
+let iso=Number(overrides.iso??e.iso);
+let wb=Number(overrides.wb??e.wb);
 
-  let t=Number(overrides.ss??e.t);
+let ev=
+Math.log2(t/e.t)+
+2*Math.log2(e.f/f)+
+Math.log2(iso/e.iso);
 
-  let f=Number(overrides.aperture??e.f);
+let has=[
 
-  let iso=Number(overrides.iso??e.iso);
+'ss','aperture','iso','wb',
+'shutter','fps','resolution','hfr',
+'htp','ec','mode','bulb','quality','hdr'
 
-  let wb=Number(overrides.wb??e.wb);
+].some(k=>overrides[k]!==undefined);
 
+let flags=[];
 
-  let ev=
+if(
+state.condition.subject==='星空'&&
+state.condition.intent!=='星の軌跡を残す'&&
+t>e.starLimit
+){
 
-    Math.log2(t/e.t)+
+flags.push('星が流れやすい露光時間です。');
 
-    2*Math.log2(e.f/f)+
+}
 
-    Math.log2(iso/e.iso);
+if(
+overrides.shutter==='電子シャッター'&&
+overrides.bulb==='BULBタイマー使用'
+){
 
+flags.push('電子シャッターではBULB撮影不可。');
 
-  let has=[
+}
 
-    'ss','aperture','iso','wb',
-    'shutter','fps','resolution',
-    'hfr','htp','ec','mode',
-    'bulb','quality','hdr'
+if(
+overrides.shutter==='電子シャッター'&&
+overrides.flicker==='するを検討'
+){
 
-  ].some(
+flags.push('電子シャッターではフリッカーレス撮影に制約があります。');
 
-    k=>overrides[k]!==undefined
+}
 
-  );
+if(overrides.htp==='する'&&iso<200){
 
+flags.push('高輝度側・階調優先ではISO100相当は使用できない場合があります。');
 
-  let flags=[];
+}
 
+if(e.video){
 
-  if(
+let fps=parseFloat(overrides.fps??e.fps);
 
-    state.condition.subject==='星空' &&
+let res=overrides.resolution??e.res;
 
-    state.condition.intent!=='星の軌跡を残す' &&
+if(!e.timelapse&&t>1/fps){
 
-    t>e.starLimit
+flags.push('露光時間が1フレームの時間を超えています。SSを短縮してください。');
 
-  ){
+}
 
-    flags.push(
-      '星が流れやすい露光時間です。'
-    );
+if(res==='4K'&&fps>=59){
 
-  }
+flags.push('R10の4K 59.94pはクロップ撮影です。');
 
+}
 
-  if(
+if(fps>=100&&res!=='FHD'){
 
-    overrides.shutter==='電子シャッター' &&
+flags.push('R10のハイフレームレートはFHDで使用します。');
 
-    overrides.bulb==='BULBタイマー使用'
-
-  ){
-
-    flags.push(
-      '電子シャッターではBULB撮影不可。'
-    );
-
-  }
-
-
-  if(
-
-    overrides.shutter==='電子シャッター' &&
-
-    overrides.flicker==='するを検討'
-
-  ){
-
-    flags.push(
-      '電子シャッターではフリッカーレス撮影に制約があります。'
-    );
-
-  }
-
-
-  if(
-
-    overrides.htp==='する' &&
-
-    iso<200
-
-  ){
-
-    flags.push(
-      '高輝度側・階調優先ではISO100相当は使用できない場合があります。'
-    );
-
-  }
-
-
-  if(e.video){
-
-    let fps=parseFloat(
-
-      overrides.fps??e.fps
-
-    );
-
-    let res=
-
-      overrides.resolution??e.res;
-
-
-    if(!e.timelapse && t>1/fps){
-
-      flags.push(
-        '露光時間が1フレームの時間を超えています。SSを短縮してください。'
-      );
-
-    }
-
-
-    if(res==='4K' && fps>=59){
-
-      flags.push(
-        'R10の4K 59.94pはクロップ撮影です。'
-      );
-
-    }
-
-
-    if(fps>=100 && res!=='FHD'){
-
-      flags.push(
-        'R10のハイフレームレートはFHDで使用します。'
-      );
-
-    }
-
-  }
-
-
-  box.innerHTML=
-
-    has||flags.length
-
-      ? '<div class="notice">'+
-
-          '<b>試し変更（推奨値との差）</b>'+
-
-          '<p>'+
-
-            safe(
-
-              P.formatSS(t)+' / F'+f+
-
-              ' / ISO '+iso+
-
-              ' / '+wb+'K'
-
-            )+
-
-          '</p>'+
-
-          '<p>'+
-
-            '仕上がりの明るさ差 '+
-
-            (ev>=0?'+':'')+
-
-            ev.toFixed(2)+
-
-            'EV（他条件一定）'+
-
-          '</p>'+
-
-          flags.map(
-
-            f=>'<p>⚠ '+safe(f)+'</p>'
-
-          ).join('')+
-
-          '<small>'+
-
-            '変更は確認用です。他項目を自動連動変更しません。'+
-
-          '</small>'+
-
-        '</div>'
-
-      : '';
+}
 
 }
 
 
-// ==========================================
-// 設定辞典タブ
-// ==========================================
+box.innerHTML=has||flags.length?
+
+'<div class="notice">'+
+
+'<b>試し変更（推奨値との差）</b>'+
+
+'<p>'+safe(
+
+P.formatSS(t)+' / F'+f+' / ISO '+iso+' / '+wb+'K'
+
+)+'</p>'+
+
+'<p>'+
+
+'仕上がりの明るさ差 '+
+
+(ev>=0?'+':'')+
+
+ev.toFixed(2)+'EV（他条件一定）'+
+
+'</p>'+
+
+flags.map(f=>'<p>⚠ '+safe(f)+'</p>').join('')+
+
+'<small>変更は確認用です。他項目を自動連動変更しません。</small>'+
+
+'</div>':
+
+'';
+
+}
+
+
+/* 設定辞典 */
 
 function renderDict(){
 
-  let cam=
+let cam=state.gear.cameras.find(
 
-    state.gear.cameras.find(
+x=>x.id===state.dict.camera
 
-      x=>x.id===state.dict.camera
+)||camera();
 
-    )||camera();
+state.dict.camera=cam.id;
 
+$('dictionary').innerHTML=
 
-  state.dict.camera=cam.id;
+'<div class="flex">'+
 
+'<h1>設定辞典</h1>'+
 
-  $('dictionary').innerHTML=
+'<span class="pill" id="dictCount"></span>'+
 
-    '<div class="flex">'+
+'</div>'+
 
-      '<h1>設定辞典</h1>'+
+'<div class="card">'+
 
-      '<span class="pill" id="dictCount"></span>'+
+select(
 
-    '</div>'+
+'dictCamera',
 
-    '<div class="card">'+
+state.gear.cameras.map(c=>[c.id,c.name]),
 
-      select(
+cam.id,
 
-        'dictCamera',
+'撮影機材'
 
-        state.gear.cameras.map(
-          c=>[c.id,c.name]
-        ),
+)+
 
-        cam.id,
+'<div style="margin-top:10px">'+
 
-        '撮影機材'
+seg('dictMode',[
 
-      )+
+['p','静止画'],
 
-      '<div style="margin-top:10px">'+
+['v','動画']
 
-        seg(
+],state.dict.mode)+
 
-          'dictMode',
+'</div>'+
 
-          [
-            ['p','静止画'],
-            ['v','動画']
-          ],
+'<div class="searchbox">'+
 
-          state.dict.mode
+input(
 
-        )+
+'dictSearch',
 
-      '</div>'+
+'設定名・効果から検索',
 
-      '<div class="searchbox">'+
+state.dict.search,
 
-        input(
+'search',
 
-          'dictSearch',
+'placeholder="例：ISO、ノイズ、ピント"'
 
-          '設定名・効果から検索',
+)+
 
-          state.dict.search,
+'</div>'+
 
-          'search',
+'<small>項目を開くと役割、変更効果、注意点、実機の設定場所を表示します。</small>'+
 
-          'placeholder="例：ISO、ノイズ、ピント"'
+'</div>'+
 
-        )+
+'<div id="dictResults"></div>'+
 
-      '</div>'+
+'<div class="card">'+
 
-      '<small>'+
+'<h2>公式資料</h2>'+
 
-        '項目を開くと役割、変更効果、注意点、実機の設定場所を表示します。'+
+'<p><a href="'+D.sources.canon+'" target="_blank" rel="noopener">'+
 
-      '</small>'+
+'Canon EOS R10 詳細ガイド</a></p>'+
 
-    '</div>'+
+'<p><a href="'+D.sources.apple+'" target="_blank" rel="noopener">'+
 
-    '<div id="dictResults"></div>'+
+'Apple iPhone 13 技術仕様</a></p>'+
 
+'<p><a href="'+D.sources.night+'" target="_blank" rel="noopener">'+
 
-    '<div class="card">'+
+'iPhone ナイトモード</a></p>'+
 
-      '<h2>公式資料</h2>'+
+'<small>'+
 
-      '<p><a href="'+D.sources.canon+
+'リンク先は通信環境が必要です。'+
 
-        '" target="_blank" rel="noopener">'+
+'実機の機能はファームウェア・iOS・撮影モードなどに依存します。'+
 
-        'Canon EOS R10 詳細ガイド'+
+'</small></div>';
 
-      '</a></p>'+
 
-      '<p><a href="'+D.sources.apple+
+bind('dictCamera','change',e=>{
 
-        '" target="_blank" rel="noopener">'+
+state.dict.camera=e.target.value;
+save();
+renderDict();
 
-        'Apple iPhone 13 技術仕様'+
+});
 
-      '</a></p>'+
+bindSeg('dictMode',v=>{
 
-      '<p><a href="'+D.sources.night+
+state.dict.mode=v;
+save();
+renderDict();
 
-        '" target="_blank" rel="noopener">'+
+});
 
-        'iPhone ナイトモード'+
+bind('dictSearch','input',e=>{
 
-      '</a></p>'+
+state.dict.search=e.target.value;
+renderDictResults();
+save();
 
-      '<small>'+
+});
 
-        'リンク先は通信環境が必要です。実機の機能はファームウェア・iOS・撮影モードなどに依存します。'+
-
-      '</small>'+
-
-    '</div>';
-
-
-  bind('dictCamera','change',e=>{
-
-    state.dict.camera=e.target.value;
-
-    save();
-
-    renderDict();
-
-  });
-
-
-  bindSeg('dictMode',v=>{
-
-    state.dict.mode=v;
-
-    save();
-
-    renderDict();
-
-  });
-
-
-  bind('dictSearch','input',e=>{
-
-    state.dict.search=e.target.value;
-
-    renderDictResults();
-
-    save();
-
-  });
-
-
-  renderDictResults();
+renderDictResults();
 
 }
 
 
 function renderDictResults(){
 
-  let cam=
+let cam=state.gear.cameras.find(
 
-    state.gear.cameras.find(
+x=>x.id===state.dict.camera
 
-      x=>x.id===state.dict.camera
+)||camera();
 
-    )||camera();
+let q=state.dict.search.trim().toLowerCase();
 
+let list=dictList(cam.profile,state.dict.mode).filter(
 
-  let q=state.dict.search
+x=>!q||
 
-    .trim()
+[
+x.name,x.role,x.effect,x.caution,x.group,x.where
+].join(' ').toLowerCase().includes(q)
 
-    .toLowerCase();
+);
 
-
-  let list=dictList(
-
-    cam.profile,
-
-    state.dict.mode
-
-  ).filter(
-
-    x=>!q||
-
-      [
-
-        x.name,
-        x.role,
-        x.effect,
-        x.caution,
-        x.group,
-        x.where
-
-      ].join(' ')
-
-        .toLowerCase()
-
-        .includes(q)
-
-  );
+$('dictCount').textContent=list.length+'項目';
 
 
-  $('dictCount').textContent=
+$('dictResults').innerHTML=list.length?
 
-    list.length+'項目';
+[...new Set(list.map(x=>x.group))].map(g=>
 
+'<div class="dict-group">'+safe(g)+'</div>'+
 
-  $('dictResults').innerHTML=
+list.filter(x=>x.group===g).map(x=>
 
-    list.length
+'<details class="dict-item" '+(list.length===1?'open':'')+'>'+
 
-      ? [...new Set(list.map(x=>x.group))]
+'<summary>'+safe(x.name)+'</summary>'+
 
-        .map(g=>
+'<div class="dict-content">'+
 
-          '<div class="dict-group">'+
+'<p>'+safe(x.role)+'</p>'+
 
-            safe(g)+
+'<div class="pair">'+
 
-          '</div>'+
+'<b>変更するとどうなるか</b>'+
 
-          list.filter(x=>x.group===g)
+safe(x.effect)+
 
-            .map(x=>
+'</div>'+
 
-              '<details class="dict-item" '+
+'<div class="pair">'+
 
-                (list.length===1?'open':'')+
+'<b>制約・注意</b>'+
 
-              '>'+
+safe(x.caution)+
 
-                '<summary>'+
-                  safe(x.name)+
-                '</summary>'+
+'</div>'+
 
-                '<div class="dict-content">'+
+'<p><b>設定場所</b><br>'+safe(x.where)+'</p>'+
 
-                  '<p>'+
-                    safe(x.role)+
-                  '</p>'+
+'</div></details>'
 
-                  '<div class="pair">'+
+).join('')
 
-                    '<b>変更するとどうなるか</b>'+
+).join(''):
 
-                    safe(x.effect)+
-
-                  '</div>'+
-
-                  '<div class="pair">'+
-
-                    '<b>制約・注意</b>'+
-
-                    safe(x.caution)+
-
-                  '</div>'+
-
-                  '<p><b>設定場所</b><br>'+
-
-                    safe(x.where)+
-
-                  '</p>'+
-
-                '</div>'+
-
-              '</details>'
-
-            ).join('')
-
-        ).join('')
-
-      : '<div class="card">'+
-
-          '検索に一致する項目がありません。'+
-
-        '</div>';
+'<div class="card">検索に一致する項目がありません。</div>';
 
 }
 
 
-// ==========================================
-// 機材管理
-// ==========================================
+/* 機材管理 */
 
 function gearKey(kind){
 
-  return {
+return {
 
-    camera:'cameras',
+camera:'cameras',
+lens:'lenses',
+filter:'filters',
+hood:'hoods',
+accessory:'accessories'
 
-    lens:'lenses',
-
-    filter:'filters',
-
-    hood:'hoods',
-
-    accessory:'accessories'
-
-  }[kind];
+}[kind];
 
 }
 
-
 const gearTitles={
 
-  cameras:'カメラ・スマートフォン',
-
-  lenses:'レンズ',
-
-  filters:'フィルター',
-
-  hoods:'フード',
-
-  accessories:'撮影補助機材'
+cameras:'カメラ・スマートフォン',
+lenses:'レンズ',
+filters:'フィルター',
+hoods:'フード',
+accessories:'撮影補助機材'
 
 };
 
 
 function renderGear(){
 
-  $('equipment').innerHTML=
+$('equipment').innerHTML=
 
-    '<div class="flex">'+
+'<div class="flex">'+
+'<h1>機材管理</h1>'+
+'<button class="tiny outline" id="closeGear">戻る</button>'+
+'</div>'+
 
-      '<h1>機材管理</h1>'+
+'<div class="card">'+
 
-      '<button class="tiny outline" id="closeGear">'+
+'<h2>登録済み機材</h2>'+
 
-        '戻る'+
+gearKeys.map(k=>
 
-      '</button>'+
+'<div class="dict-group">'+gearTitles[k]+'</div>'+
 
-    '</div>'+
+'<div class="gear-list">'+
 
+(state.gear[k].length?
 
-    '<div class="card">'+
+state.gear[k].map(x=>{
 
-      '<h2>登録済み機材</h2>'+
 
-      gearKeys.map(k=>
+let info=
 
-        '<div class="dict-group">'+
+k==='cameras'?
 
-          gearTitles[k]+
+(x.profile==='r10'||x.profile==='iphone13'?
+'確認済みプロファイル':'汎用プロファイル'):
 
-        '</div>'+
+k==='lenses'?
 
-        '<div class="gear-list">'+
+x.min+'–'+x.max+'mm / F'+x.wide+'–'+x.tele+
+(x.is?' / IS':''):
 
-          (
+k==='filters'?
 
-            state.gear[k].length
+x.type+' / '+x.stops+'段':
 
-              ? state.gear[k].map(x=>{
+k==='hoods'?
 
-                  let info=
+(x.lensMatch?
+state.gear.lenses.find(l=>l.id===x.lensMatch)?.name||'未登録レンズ':
+'汎用'):
 
-                    k==='cameras'
+x.type||'';
 
-                      ? (
 
-                          x.profile==='r10' ||
-                          x.profile==='iphone13'
+return '<div class="gear-item">'+
 
-                            ? '確認済みプロファイル'
+'<div>'+
 
-                            : '汎用プロファイル'
+'<strong>'+safe(x.name)+'</strong>'+
 
-                        )
+'<div class="caption">'+safe(info)+'</div>'+
 
-                    : k==='lenses'
+'</div>'+
 
-                      ? x.min+'–'+x.max+
+'<button data-edit="'+safe(x.id)+'">編集</button>'+
 
-                        'mm / F'+x.wide+'–'+x.tele+
+'<button data-delete="'+safe(x.id)+'" class="danger">削除</button>'+
 
-                        (x.is?' / IS':'')
+'</div>';
 
-                    : k==='filters'
+}).join(''):
 
-                      ? x.type+' / '+x.stops+'段'
+'<small>未登録</small>')+
 
-                    : k==='hoods'
+'</div>'
 
-                      ? (
+).join('')+
 
-                          x.lensMatch
+'</div>'+
 
-                            ? state.gear.lenses.find(
-                                l=>l.id===x.lensMatch
-                              )?.name||
+'<div class="card" id="gearEditor">'+
 
-                              '未登録レンズ'
+'<h2 id="gearEditorTitle">機材を追加</h2>'+
 
-                            : '汎用'
+select('gearKind',[
 
-                        )
+['camera','カメラ'],
+['lens','レンズ'],
+['filter','フィルター'],
+['hood','フード'],
+['accessory','撮影補助機材']
 
-                    : x.type||'';
+],'camera','種類')+
 
+'<div id="gearForm"></div>'+
 
-                  return '<div class="gear-item">'+
+'</div>'+
 
-                    '<div>'+
+'<div class="card">'+
 
-                      '<strong>'+
-                        safe(x.name)+
-                      '</strong>'+
+'<h2>バックアップと移行</h2>'+
 
-                      '<div class="caption">'+
+'<p class="caption">'+
 
-                        safe(info)+
+'登録機材、撮影条件、表示設定をJSONで保存できます。位置情報はバックアップに含めません。読み込み時は機材と設定を置き換えます。'+
 
-                      '</div>'+
+'</p>'+
 
-                    '</div>'+
+'<div class="stack">'+
 
-                    '<button data-edit="'+
-                      safe(x.id)+'">'+
+'<button id="exportGear">バックアップを書き出す</button>'+
 
-                      '編集'+
+'<label for="importGear" class="label">バックアップを読み込む</label>'+
 
-                    '</button>'+
+'<input type="file" id="importGear" accept=".json,application/json">'+
 
-                    '<button data-delete="'+
-                      safe(x.id)+
-                      '" class="danger">'+
+'<button id="restoreGear" class="danger">初期機材に戻す</button>'+
 
-                      '削除'+
+'</div></div>'+
 
-                    '</button>'+
+'<div class="card">'+
 
-                  '</div>';
+'<h2>新しいカメラについて</h2>'+
 
-                }).join('')
+'<small>'+
 
-              : '<small>未登録</small>'
+'新しいカメラは一般露出計算用の汎用プロファイルで登録します。'+
 
-          )+
+'機種固有のメニューや動画形式を追加する場合はcamera-data.jsとpresets.jsに機種別プロファイルを追加してください。'+
 
-        '</div>'
+'登録した仕様値は各機種の資料で確認してください。'+
 
-      ).join('')+
+'</small></div>';
 
-    '</div>'+
 
+bind('closeGear','click',()=>go(lastMain));
 
-    '<div class="card" id="gearEditor">'+
+bind('gearKind','change',()=>{
 
-      '<h2 id="gearEditorTitle">機材を追加</h2>'+
+editing=null;
 
-      select(
+drawGearForm();
 
-        'gearKind',
+});
 
-        [
 
-          ['camera','カメラ'],
+$('equipment').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
 
-          ['lens','レンズ'],
+let v=gearKeys.flatMap(
+k=>state.gear[k]
+).find(x=>x.id===b.dataset.edit);
 
-          ['filter','フィルター'],
+if(!v){
+return;
+}
 
-          ['hood','フード'],
+editing=v.id;
 
-          ['accessory','撮影補助機材']
+$('gearKind').value=v.kind;
 
-        ],
+drawGearForm(v);
 
-        'camera',
+$('gearEditor').scrollIntoView({behavior:'smooth'});
 
-        '種類'
+});
 
-      )+
 
-      '<div id="gearForm"></div>'+
+$('equipment').querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
 
-    '</div>'+
+let id=b.dataset.delete;
 
+let v=gearKeys.flatMap(
+k=>state.gear[k]
+).find(x=>x.id===id);
 
-    '<div class="card">'+
+if(!v){
+return;
+}
 
-      '<h2>バックアップと移行</h2>'+
+if(v.kind==='camera'&&state.gear.cameras.length===1){
 
-      '<p class="caption">'+
+toast('カメラは最低1台必要です。');
 
-        '登録機材、撮影条件、表示設定をJSONで保存できます。位置情報はバックアップに含めません。読み込み時は機材と設定を置き換えます。'+
+return;
 
-      '</p>'+
+}
 
-      '<div class="stack">'+
+if(!confirm(v.name+' を削除しますか？')){
+return;
+}
 
-        '<button id="exportGear">'+
+let k=gearKey(v.kind);
 
-          'バックアップを書き出す'+
+state.gear[k]=state.gear[k].filter(x=>x.id!==id);
 
-        '</button>'+
+overrides={};
 
-        '<label for="importGear" class="label">'+
+validateCondition();
 
-          'バックアップを読み込む'+
+save();
 
-        '</label>'+
+renderGear();
 
-        '<input type="file" id="importGear" accept=".json,application/json">'+
+});
 
-        '<button id="restoreGear" class="danger">'+
 
-          '初期機材に戻す'+
+/* バックアップ */
 
-        '</button>'+
+bind('exportGear','click',()=>{
 
-      '</div>'+
+const data=JSON.stringify({
 
-    '</div>'+
+version:1,
 
+gear:state.gear,
 
-    '<div class="card">'+
+condition:state.condition,
 
-      '<h2>新しいカメラについて</h2>'+
+night:state.night
 
-      '<small>'+
+},null,2);
 
-        '新しいカメラは一般露出計算用の汎用プロファイルで登録します。'+
-        '機種固有のメニューや動画形式を追加する場合はcamera-data.jsとpresets.jsに機種別プロファイルを追加してください。'+
-        '登録した仕様値は各機種の資料で確認してください。'+
+const blob=new Blob([data],{type:'application/json'});
 
-      '</small>'+
+const url=URL.createObjectURL(blob);
 
-    '</div>';
+const a=document.createElement('a');
 
+a.href=url;
 
-  bind(
-    'closeGear',
-    'click',
-    ()=>go(lastMain)
-  );
+a.download='CameraApp-backup-'+A.dateKey(Date.now())+'.json';
 
+a.click();
 
-  bind('gearKind','change',()=>{
+setTimeout(()=>URL.revokeObjectURL(url),3000);
 
-    editing=null;
+toast('バックアップを作成しました。');
 
-    drawGearForm();
+});
 
-  });
 
+bind('importGear','change',async e=>{
 
-  $('equipment')
+const f=e.target.files?.[0];
 
-    .querySelectorAll('[data-edit]')
+if(!f){
+return;
+}
 
-    .forEach(b=>b.onclick=()=>{
+try{
 
-      let v=gearKeys.flatMap(
+if(f.size>1024*1024){
 
-        k=>state.gear[k]
+throw Error('1MB以下のJSONを選んでください。');
 
-      ).find(
+}
 
-        x=>x.id===b.dataset.edit
+const b=JSON.parse(await f.text());
 
-      );
+const g=validateGear(b.gear||b);
 
+if(!confirm('現在の登録機材と設定を置き換えますか？')){
+return;
+}
 
-      if(!v){
-        return;
-      }
+state.gear=g;
 
+state.condition={
+...initial.condition,
+...(b.condition||{})
+};
 
-      editing=v.id;
+state.night=!!b.night;
 
-      $('gearKind').value=v.kind;
+setNight();
 
-      drawGearForm(v);
+validateCondition();
 
+overrides={};
 
-      $('gearEditor').scrollIntoView({
-        behavior:'smooth'
-      });
+save();
 
-    });
+renderGear();
 
+toast('読み込みました。');
 
-  $('equipment')
+}catch(err){
 
-    .querySelectorAll('[data-delete]')
+toast('読み込みエラー：'+err.message);
 
-    .forEach(b=>b.onclick=()=>{
+}
 
-      let id=b.dataset.delete;
+});
 
-      let v=gearKeys.flatMap(
 
-        k=>state.gear[k]
+bind('restoreGear','click',()=>{
 
-      ).find(x=>x.id===id);
+if(!confirm('追加機材を削除し、初期機材に戻しますか？')){
+return;
+}
 
+state.gear=copy(D.gear);
 
-      if(!v){
-        return;
-      }
+state.condition={...initial.condition};
 
+overrides={};
 
-      if(
+save();
 
-        v.kind==='camera' &&
+renderGear();
 
-        state.gear.cameras.length===1
+toast('初期機材に戻しました。');
 
-      ){
+});
 
-        toast('カメラは最低1台必要です。');
-
-        return;
-
-      }
-
-
-      if(
-        !confirm(v.name+' を削除しますか？')
-      ){
-        return;
-      }
-
-
-      let k=gearKey(v.kind);
-
-      state.gear[k]=state.gear[k].filter(
-
-        x=>x.id!==id
-
-      );
-
-      overrides={};
-
-      validateCondition();
-
-      save();
-
-      renderGear();
-
-    });
-
-
-// ==========================================
-// バックアップ書き出し
-// ==========================================
-
-  bind('exportGear','click',()=>{
-
-    const data=JSON.stringify(
-
-      {
-
-        version:1,
-
-        gear:state.gear,
-
-        condition:state.condition,
-
-        night:state.night
-
-      },
-
-      null,
-
-      2
-
-    );
-
-
-    const blob=new Blob(
-
-      [data],
-
-      {type:'application/json'}
-
-    );
-
-
-    const url=URL.createObjectURL(blob);
-
-
-    const a=document.createElement('a');
-
-    a.href=url;
-
-    a.download=
-
-      'CameraApp-backup-'+
-
-      A.dateKey(Date.now())+
-
-      '.json';
-
-
-    a.click();
-
-
-    setTimeout(
-
-      ()=>URL.revokeObjectURL(url),
-
-      3000
-
-    );
-
-
-    toast('バックアップを作成しました。');
-
-  });
-
-
-// ==========================================
-// バックアップ読み込み
-// ==========================================
-
-  bind('importGear','change',async e=>{
-
-    const f=e.target.files?.[0];
-
-    if(!f){
-      return;
-    }
-
-
-    try{
-
-      if(f.size>1024*1024){
-
-        throw Error(
-          '1MB以下のJSONを選んでください。'
-        );
-
-      }
-
-
-      const b=JSON.parse(
-
-        await f.text()
-
-      );
-
-
-      const g=validateGear(b.gear||b);
-
-
-      if(
-
-        !confirm(
-          '現在の登録機材と設定を置き換えますか？'
-        )
-
-      ){
-        return;
-      }
-
-
-      state.gear=g;
-
-
-      state.condition={
-
-        ...initial.condition,
-
-        ...(b.condition||{})
-
-      };
-
-
-      state.night=!!b.night;
-
-      setNight();
-
-      validateCondition();
-
-      overrides={};
-
-      save();
-
-      renderGear();
-
-      toast('読み込みました。');
-
-
-    }catch(err){
-
-      toast(
-        '読み込みエラー：'+err.message
-      );
-
-    }
-
-  });
-
-
-// ==========================================
-// 初期機材への復元
-// ==========================================
-
-  bind('restoreGear','click',()=>{
-
-    if(
-
-      !confirm(
-        '追加機材を削除し、初期機材に戻しますか？'
-      )
-
-    ){
-      return;
-    }
-
-
-    state.gear=copy(D.gear);
-
-    state.condition={
-
-      ...initial.condition
-
-    };
-
-    overrides={};
-
-    save();
-
-    renderGear();
-
-    toast('初期機材に戻しました。');
-
-  });
-
-
-  drawGearForm();
+drawGearForm();
 
 }
 
 
-// ==========================================
-// 機材の新規登録・編集画面
-// ==========================================
+/* 機材の登録・編集 */
 
 function drawGearForm(item=null){
 
-  let kind=$('gearKind').value;
+let kind=$('gearKind').value;
 
-  let profile=item?.profile||'generic';
+let profile=item?.profile||'generic';
 
+$('gearEditorTitle').textContent=item?'機材を編集':'機材を追加';
 
-  $('gearEditorTitle').textContent=
+let body=input('gearName','機材名',item?.name||'');
 
-    item
 
-      ? '機材を編集'
+if(kind==='camera'){
 
-      : '機材を追加';
+body+=
 
+select('gearProfile',[
 
-  let body=input(
+['generic','カメラ（汎用）'],
 
-    'gearName',
+['phone-generic','スマートフォン（汎用）'],
 
-    '機材名',
+...(item?.profile==='r10'?
+[['r10','EOS R10（既存プロファイル）']]:[]),
 
-    item?.name||''
+...(item?.profile==='iphone13'?
+[['iphone13','iPhone 13（既存プロファイル）']]:[])
 
-  );
+],profile,'プロファイル')+
 
+'<div id="cameraFields"></div>';
 
-  // カメラ
 
-  if(kind==='camera'){
+}else if(kind==='lens'){
 
+body+=
 
-    body+=select(
+input('gearMount','マウント',item?.mount||'RF')+
 
-      'gearProfile',
+'<div class="cols">'+
 
-      [
+input('gearMin','最短焦点距離 mm',item?.min||18,'number','min="1" step="any"')+
 
-        ['generic','カメラ（汎用）'],
+input('gearMax','最長焦点距離 mm',item?.max||45,'number','min="1" step="any"')+
 
-        ['phone-generic','スマートフォン（汎用）'],
+input('gearWide','広角端の開放F値',item?.wide||4.5,'number','min="0.7" max="32" step="any"')+
 
-        ...(item?.profile==='r10'
+input('gearTele','望遠端の開放F値',item?.tele||6.3,'number','min="0.7" max="32" step="any"')+
 
-          ? [['r10','EOS R10（既存プロファイル）']]
+'</div>'+
 
-          : []
-        ),
+input('gearDiameter','フィルター径 mm（任意）',item?.diameter||'','number','min="1" max="200"')+
 
-        ...(item?.profile==='iphone13'
+'<label class="check">'+
 
-          ? [['iphone13','iPhone 13（既存プロファイル）']]
+'<input type="checkbox" id="gearIS" '+(item?.is?'checked':'')+'>'+
 
-          : []
-        )
+'レンズ内手ブレ補正あり'+
 
-      ],
+'</label>'+
 
-      profile,
+'<small>'+
 
-      'プロファイル'
+'ズーム途中の開放F値は端点から推定します。正確な値はcamera-data.jsのpointsから追加できます。'+
 
-    )+
+'</small>';
 
-    '<div id="cameraFields"></div>';
 
+}else if(kind==='filter'){
 
+body+=
 
-  // レンズ
+select(
 
-  }else if(kind==='lens'){
+'gearFilterType',
 
+['ND','CPL','光害カット','ソフト','UV/保護','その他'],
 
-    body+=input(
+item?.type||'ND',
 
-      'gearMount',
+'種類'
 
-      'マウント',
+)+
 
-      item?.mount||'RF'
+input('gearStops','減光段数（EV、実測・仕様値）',item?.stops??0,'number','min="0" max="30" step="any"')+
 
-    )+
+input('gearDiameter','フィルター径 mm（任意）',item?.diameter||'','number','min="1" max="200"')+
 
-    '<div class="cols">'+
+'<small>'+
 
-      input(
-        'gearMin',
-        '最短焦点距離 mm',
-        item?.min||18,
-        'number',
-        'min="1" step="any"'
-      )+
+'ND8は3段、ND64は6段です。CPLは角度によって減光量が変化します。わからない場合は0段を仮入力し、現地の露出計で確認してください。'+
 
-      input(
-        'gearMax',
-        '最長焦点距離 mm',
-        item?.max||45,
-        'number',
-        'min="1" step="any"'
-      )+
+'</small>';
 
-      input(
-        'gearWide',
-        '広角端の開放F値',
-        item?.wide||4.5,
-        'number',
-        'min="0.7" max="32" step="any"'
-      )+
 
-      input(
-        'gearTele',
-        '望遠端の開放F値',
-        item?.tele||6.3,
-        'number',
-        'min="0.7" max="32" step="any"'
-      )+
+}else if(kind==='hood'){
 
-    '</div>'+
+body+=
 
-    input(
-      'gearDiameter',
-      'フィルター径 mm（任意）',
-      item?.diameter||'',
-      'number',
-      'min="1" max="200"'
-    )+
+select(
 
-    '<label class="check">'+
+'gearHoodMatch',
 
-      '<input type="checkbox" id="gearIS" '+
+[['','汎用／未指定'],...state.gear.lenses.map(l=>[l.id,l.name])],
 
-        (item?.is?'checked':'')+
+item?.lensMatch||'',
 
-      '>'+
+'対応レンズ'
 
-      'レンズ内手ブレ補正あり'+
+);
 
-    '</label>'+
 
-    '<small>'+
+}else{
 
-      'ズーム途中の開放F値は端点から推定します。正確な値はcamera-data.jsのpointsから追加できます。'+
+body+=
 
-    '</small>';
+select(
 
+'gearAccessoryType',
 
+['三脚','一脚','リモコン','赤道儀','その他'],
 
-  // フィルター
+item?.type||'その他',
 
-  }else if(kind==='filter'){
+'種類'
 
+)+
 
-    body+=select(
+'<small>'+
 
-      'gearFilterType',
+'三脚・一脚は推奨設定の撮影方法から選択します。それ以外は機材台帳として管理します。'+
 
-      [
-
-        'ND',
-        'CPL',
-        '光害カット',
-        'ソフト',
-        'UV/保護',
-        'その他'
-
-      ],
-
-      item?.type||'ND',
-
-      '種類'
-
-    )+
-
-    input(
-      'gearStops',
-      '減光段数（EV、実測・仕様値）',
-      item?.stops??0,
-      'number',
-      'min="0" max="30" step="any"'
-    )+
-
-    input(
-      'gearDiameter',
-      'フィルター径 mm（任意）',
-      item?.diameter||'',
-      'number',
-      'min="1" max="200"'
-    )+
-
-    '<small>'+
-
-      'ND8は3段、ND64は6段です。CPLは角度によって減光量が変化します。わからない場合は0段を仮入力し、現地の露出計で確認してください。'+
-
-    '</small>';
-
-
-
-  // フード
-
-  }else if(kind==='hood'){
-
-
-    body+=select(
-
-      'gearHoodMatch',
-
-      [
-
-        ['','汎用／未指定'],
-
-        ...state.gear.lenses.map(
-
-          l=>[l.id,l.name]
-
-        )
-
-      ],
-
-      item?.lensMatch||'',
-
-      '対応レンズ'
-
-    );
-
-
-
-  // 撮影補助機材
-
-  }else{
-
-
-    body+=select(
-
-      'gearAccessoryType',
-
-      [
-        '三脚',
-        '一脚',
-        'リモコン',
-        '赤道儀',
-        'その他'
-      ],
-
-      item?.type||'その他',
-
-      '種類'
-
-    )+
-
-    '<small>'+
-
-      '三脚・一脚は推奨設定の撮影方法から選択します。それ以外は機材台帳として管理します。'+
-
-    '</small>';
-
-  }
-
-
-  $('gearForm').innerHTML=
-
-    '<div class="stack" style="margin-top:10px">'+
-
-      body+
-
-      '<button class="primary" id="saveItem">'+
-
-        (item?'更新':'追加')+
-
-      '</button>'+
-
-      (
-
-        item
-
-          ? '<button id="cancelEdit">'+
-
-              '追加に戻る'+
-
-            '</button>'
-
-          : ''
-
-      )+
-
-    '</div>';
-
-
-// ==========================================
-// カメラの詳細仕様入力
-// ==========================================
-
-  function cameraFields(){
-
-    let p=$('gearProfile').value;
-
-    let manual=
-
-      p==='generic' ||
-
-      p==='r10';
-
-
-    $('cameraFields').innerHTML=
-
-      manual
-
-        ? '<div class="stack">'+
-
-            input(
-
-              'gearMount',
-
-              'マウント',
-
-              item?.mount||'RF'
-
-            )+
-
-            '<div class="cols">'+
-
-              input(
-                'gearCrop',
-                'クロップ係数',
-                item?.crop||1.6,
-                'number',
-                'min="0.1" step="any"'
-              )+
-
-              input(
-                'gearMega',
-                '画素数 MP',
-                item?.megapixels||24,
-                'number',
-                'min="1" step="any"'
-              )+
-
-              input(
-                'gearIsoMin',
-                '通常ISO下限',
-                item?.isoMin||100,
-                'number',
-                'min="1"'
-              )+
-
-              input(
-                'gearIsoMax',
-                '通常ISO上限',
-                item?.isoMax||32000,
-                'number',
-                'min="1"'
-              )+
-
-              input(
-                'gearVideoIso',
-                '動画ISO上限',
-                item?.videoIsoMax||12800,
-                'number',
-                'min="1"'
-              )+
-
-              input(
-                'gearShutterMax',
-                '最速SSの分母（例 4000）',
-                item?.shutterMax||4000,
-                'number',
-                'min="30"'
-              )+
-
-            '</div>'+
-
-            '<small>'+
-
-              '入力値は機種仕様に従ってください。汎用モデルは機種固有機能を保証しません。'+
-
-            '</small>'+
-
-          '</div>'
-
-        : '<small>'+
-
-            '汎用スマートフォンは基本操作の参考です。具体的な対応機能は機種ごとに確認してください。'+
-
-          '</small>';
-
-  }
-
-
-  if(kind==='camera'){
-
-    cameraFields();
-
-    bind(
-      'gearProfile',
-      'change',
-      cameraFields
-    );
-
-  }
-
-
-  bind('cancelEdit','click',()=>{
-
-    editing=null;
-
-    renderGear();
-
-  });
-
-
-// ==========================================
-// 登録機材の保存
-// ==========================================
-
-  bind('saveItem','click',()=>{
-
-    let name=$('gearName').value.trim();
-
-
-    if(!name){
-
-      toast(
-        '機材名を入力してください。'
-      );
-
-      return;
-
-    }
-
-
-    const n=id=>Number($(id)?.value);
-
-    const v=id=>$(id)?.value||'';
-
-
-    const id=item?.id||
-
-      'custom-'+(
-
-        crypto.randomUUID
-
-          ? crypto.randomUUID()
-
-          : Date.now()+'-'+
-
-            Math.random().toString(36).slice(2)
-
-      );
-
-
-    const o={id,name,kind};
-
-
-    if(kind==='camera'){
-
-      o.profile=v('gearProfile');
-
-      o.mount=
-
-        o.profile.includes('phone')
-
-          ? '内蔵'
-
-          : v('gearMount')||'汎用';
-
-
-      if(!o.profile.includes('phone')){
-
-        Object.assign(o,{
-
-          crop:n('gearCrop'),
-
-          megapixels:n('gearMega'),
-
-          isoMin:n('gearIsoMin'),
-
-          isoMax:n('gearIsoMax'),
-
-          videoIsoMax:n('gearVideoIso'),
-
-          shutterMax:n('gearShutterMax')
-
-        });
-
-      }
-
-
-      if(item?.source){
-
-        o.source=item.source;
-
-      }
-
-
-      if(item?.sensorWidth){
-
-        o.sensorWidth=item.sensorWidth;
-
-      }
-
-    }
-
-
-    if(kind==='lens'){
-
-      Object.assign(o,{
-
-        mount:v('gearMount')||'汎用',
-
-        min:n('gearMin'),
-
-        max:n('gearMax'),
-
-        wide:n('gearWide'),
-
-        tele:n('gearTele'),
-
-        diameter:n('gearDiameter')||null,
-
-        is:$('gearIS').checked
-
-      });
-
-
-      if(
-
-        item?.points &&
-
-        o.min===item.min &&
-
-        o.max===item.max &&
-
-        o.wide===item.wide &&
-
-        o.tele===item.tele
-
-      ){
-
-        o.points=item.points;
-
-      }
-
-    }
-
-
-    if(kind==='filter'){
-
-      Object.assign(o,{
-
-        type:v('gearFilterType'),
-
-        stops:n('gearStops'),
-
-        diameter:n('gearDiameter')||null
-
-      });
-
-    }
-
-
-    if(kind==='hood'){
-
-      o.lensMatch=v('gearHoodMatch');
-
-    }
-
-
-    if(kind==='accessory'){
-
-      o.type=v('gearAccessoryType');
-
-    }
-
-
-    let k=gearKey(kind);
-
-    let g=copy(state.gear);
-
-
-    if(item){
-
-      g[k]=g[k].map(
-
-        x=>x.id===item.id?o:x
-
-      );
-
-    }else{
-
-      g[k].push(o);
-
-    }
-
-
-    try{
-
-      validateGear(g);
-
-      state.gear=g;
-
-      validateCondition();
-
-      overrides={};
-
-      save();
-
-      editing=null;
-
-      renderGear();
-
-      toast('機材を保存しました。');
-
-    }catch(e){
-
-      toast(e.message);
-
-    }
-
-  });
+'</small>';
 
 }
 
 
-// ==========================================
-// タブ操作
-// ==========================================
+$('gearForm').innerHTML=
+
+'<div class="stack" style="margin-top:10px">'+
+
+body+
+
+'<button class="primary" id="saveItem">'+
+
+(item?'更新':'追加')+
+
+'</button>'+
+
+(item?'<button id="cancelEdit">追加に戻る</button>':'')+
+
+'</div>';
+
+
+function cameraFields(){
+
+let p=$('gearProfile').value;
+
+let manual=p==='generic'||p==='r10';
+
+
+$('cameraFields').innerHTML=manual?
+
+'<div class="stack">'+
+
+input('gearMount','マウント',item?.mount||'RF')+
+
+'<div class="cols">'+
+
+input('gearCrop','クロップ係数',item?.crop||1.6,'number','min="0.1" step="any"')+
+
+input('gearMega','画素数 MP',item?.megapixels||24,'number','min="1" step="any"')+
+
+input('gearIsoMin','通常ISO下限',item?.isoMin||100,'number','min="1"')+
+
+input('gearIsoMax','通常ISO上限',item?.isoMax||32000,'number','min="1"')+
+
+input('gearVideoIso','動画ISO上限',item?.videoIsoMax||12800,'number','min="1"')+
+
+input('gearShutterMax','最速SSの分母（例 4000）',item?.shutterMax||4000,'number','min="30"')+
+
+'</div>'+
+
+'<small>'+
+
+'入力値は機種仕様に従ってください。汎用モデルは機種固有機能を保証しません。'+
+
+'</small></div>':
+
+'<small>'+
+
+'汎用スマートフォンは基本操作の参考です。具体的な対応機能は機種ごとに確認してください。'+
+
+'</small>';
+
+}
+
+
+if(kind==='camera'){
+
+cameraFields();
+
+bind('gearProfile','change',cameraFields);
+
+}
+
+
+bind('cancelEdit','click',()=>{
+
+editing=null;
+
+renderGear();
+
+});
+
+
+/* 機材保存 */
+
+bind('saveItem','click',()=>{
+
+let name=$('gearName').value.trim();
+
+if(!name){
+
+toast('機材名を入力してください。');
+
+return;
+
+}
+
+const n=id=>Number($(id)?.value);
+
+const v=id=>$(id)?.value||'';
+
+const id=item?.id||'custom-'+(
+
+crypto.randomUUID?
+
+crypto.randomUUID():
+
+Date.now()+'-'+Math.random().toString(36).slice(2)
+
+);
+
+const o={id,name,kind};
+
+
+if(kind==='camera'){
+
+o.profile=v('gearProfile');
+
+o.mount=o.profile.includes('phone')?
+
+'内蔵':
+
+v('gearMount')||'汎用';
+
+
+if(!o.profile.includes('phone')){
+
+Object.assign(o,{
+
+crop:n('gearCrop'),
+megapixels:n('gearMega'),
+isoMin:n('gearIsoMin'),
+isoMax:n('gearIsoMax'),
+videoIsoMax:n('gearVideoIso'),
+shutterMax:n('gearShutterMax')
+
+});
+
+}
+
+if(item?.source){
+
+o.source=item.source;
+
+}
+
+if(item?.sensorWidth){
+
+o.sensorWidth=item.sensorWidth;
+
+}
+
+}
+
+
+if(kind==='lens'){
+
+Object.assign(o,{
+
+mount:v('gearMount')||'汎用',
+
+min:n('gearMin'),
+
+max:n('gearMax'),
+
+wide:n('gearWide'),
+
+tele:n('gearTele'),
+
+diameter:n('gearDiameter')||null,
+
+is:$('gearIS').checked
+
+});
+
+
+if(
+item?.points&&
+o.min===item.min&&
+o.max===item.max&&
+o.wide===item.wide&&
+o.tele===item.tele
+){
+
+o.points=item.points;
+
+}
+
+}
+
+
+if(kind==='filter'){
+
+Object.assign(o,{
+
+type:v('gearFilterType'),
+
+stops:n('gearStops'),
+
+diameter:n('gearDiameter')||null
+
+});
+
+}
+
+
+if(kind==='hood'){
+
+o.lensMatch=v('gearHoodMatch');
+
+}
+
+
+if(kind==='accessory'){
+
+o.type=v('gearAccessoryType');
+
+}
+
+
+let k=gearKey(kind);
+
+let g=copy(state.gear);
+
+if(item){
+
+g[k]=g[k].map(x=>x.id===item.id?o:x);
+
+}else{
+
+g[k].push(o);
+
+}
+
+
+try{
+
+validateGear(g);
+
+state.gear=g;
+
+validateCondition();
+
+overrides={};
+
+save();
+
+editing=null;
+
+renderGear();
+
+toast('機材を保存しました。');
+
+}catch(e){
+
+toast(e.message);
+
+}
+
+});
+
+}
+
+
+/* タブ切り替え */
 
 let lastMain='prep';
 
-
 function go(tab){
 
-  if(tab!=='equipment'){
+if(tab!=='equipment'){
 
-    lastMain=tab;
+lastMain=tab;
 
-  }
+}
 
+state.tab=tab;
 
-  state.tab=tab;
+['prep','recommend','dictionary','equipment'].forEach(x=>{
 
+$(x).hidden=x!==tab;
 
-  [
-
-    'prep',
-    'recommend',
-    'dictionary',
-    'equipment'
-
-  ].forEach(x=>{
-
-    $(x).hidden=x!==tab;
-
-  });
+});
 
 
-  document.querySelectorAll('[data-tab]')
+document.querySelectorAll('[data-tab]').forEach(x=>{
 
-    .forEach(x=>{
+x.classList.toggle('active',x.dataset.tab===tab);
 
-      x.classList.toggle(
+if(x.dataset.tab===tab){
 
-        'active',
+x.setAttribute('aria-current','page');
 
-        x.dataset.tab===tab
+}else{
 
-      );
+x.removeAttribute('aria-current');
 
+}
 
-      if(x.dataset.tab===tab){
-
-        x.setAttribute(
-          'aria-current',
-          'page'
-        );
-
-      }else{
-
-        x.removeAttribute(
-          'aria-current'
-        );
-
-      }
-
-    });
+});
 
 
-  if(tab==='prep'){
+if(tab==='prep'){
 
-    renderPrep();
+renderPrep();
 
-  }
+}
 
+if(tab==='recommend'){
 
-  if(tab==='recommend'){
+renderRec();
 
-    renderRec();
+}
 
-  }
+if(tab==='dictionary'){
 
+renderDict();
 
-  if(tab==='dictionary'){
+}
 
-    renderDict();
+if(tab==='equipment'){
 
-  }
+editing=null;
 
+renderGear();
 
-  if(tab==='equipment'){
+}
 
-    editing=null;
-
-    renderGear();
-
-  }
-
-
-  window.scrollTo(0,0);
+window.scrollTo(0,0);
 
 }
 
 
-// ==========================================
-// ナイトモード
-// ==========================================
+/* ナイトモード */
 
 function setNight(){
 
-  document.body.classList.toggle(
+document.body.classList.toggle('night',state.night);
 
-    'night',
+$('night').setAttribute('aria-pressed',String(state.night));
 
-    state.night
+document.querySelector('meta[name=theme-color]').content=
 
-  );
-
-
-  $('night').setAttribute(
-
-    'aria-pressed',
-
-    String(state.night)
-
-  );
-
-
-  document.querySelector(
-
-    'meta[name=theme-color]'
-
-  ).content=
-
-    state.night
-
-      ? '#100607'
-
-      : '#11151c';
+state.night?'#100607':'#11151c';
 
 }
 
 
 $('night').onclick=()=>{
 
-  state.night=!state.night;
+state.night=!state.night;
 
-  setNight();
+setNight();
 
-  save();
+save();
 
 };
 
 
-$('gear').onclick=()=>
+$('gear').onclick=()=>go(
 
-  go(
+state.tab==='equipment'?lastMain:'equipment'
 
-    state.tab==='equipment'
-
-      ? lastMain
-
-      : 'equipment'
-
-  );
+);
 
 
-document.querySelectorAll('[data-tab]')
+document.querySelectorAll('[data-tab]').forEach(b=>{
 
-  .forEach(b=>{
+b.onclick=()=>go(b.dataset.tab);
 
-    b.onclick=()=>go(b.dataset.tab);
-
-  });
+});
 
 
-// ==========================================
-// アプリ起動
-// ==========================================
+/* アプリ起動 */
 
 setNight();
 
 go('prep');
 
 
-if(
+if(!state.location||state.location.source==='saved'){
 
-  !state.location ||
-
-  state.location.source==='saved'
-
-){
-
-  getGPS(false);
+getGPS(false);
 
 }
 
 
-// ==========================================
-// 現在時刻を1秒ごとに更新
-// ==========================================
+/* 自動時刻更新 */
 
 setInterval(()=>{
 
-  if(state.tab==='prep'){
+if(state.tab==='prep'){
 
-    updatePrep();
+updatePrep();
 
-  }
-
-
-  if(
-
-    state.tab==='recommend' &&
-
-    state.clock==='now' &&
-
-    $('recTime')
-
-  ){
-
-    let t=currentT();
-
-    let s=skyAt(t);
+}
 
 
-    $('recTime').textContent=
+if(
 
-      A.dateKey(t)+' '+
+state.tab==='recommend'&&
 
-      A.fmt(t)+' JST · 現在';
+state.clock==='now'&&
 
+$('recTime')
 
-    if($('recLocation')){
+){
 
-      $('recLocation').textContent=
+let t=currentT();
 
-        locLabel()+
+let s=skyAt(t);
 
-        (
+$('recTime').textContent=
 
-          s
-
-            ? ' ／ '+A.regime(s.sun.alt)+
-
-              ' ／ 太陽 '+s.sun.alt.toFixed(1)+'°'
-
-            : '（未反映）'
-
-        );
-
-    }
+A.dateKey(t)+' '+A.fmt(t)+' JST · 現在';
 
 
-    if(
+if($('recLocation')){
 
-      result?.environment?.a!=null &&
+$('recLocation').textContent=
 
-      s &&
+locLabel()+
 
-      A.regime(result.environment.a)!==
+(s?
 
-      A.regime(s.sun.alt) &&
+' ／ '+A.regime(s.sun.alt)+
 
-      !Object.keys(overrides).length
+' ／ 太陽 '+s.sun.alt.toFixed(1)+'°':
 
-    ){
+'（未反映）');
 
-      computeResult();
+}
 
-      drawResult();
 
-    }
+if(
 
-  }
+result?.environment?.a!=null&&
+
+s&&
+
+A.regime(result.environment.a)!==A.regime(s.sun.alt)&&
+
+!Object.keys(overrides).length
+
+){
+
+computeResult();
+
+drawResult();
+
+}
+
+}
 
 },1000);
 
 
-// ==========================================
-// Service Worker・オフライン対応
-// ==========================================
+/* オフライン対応 */
 
 if(
 
-  'serviceWorker' in navigator &&
+'serviceWorker' in navigator&&
 
-  (
+(
 
-    location.protocol==='https:' ||
+location.protocol==='https:'||
 
-    location.hostname==='localhost' ||
+location.hostname==='localhost'||
 
-    location.hostname==='127.0.0.1'
+location.hostname==='127.0.0.1'
 
-  )
+)
 
 ){
 
-  navigator.serviceWorker
+navigator.serviceWorker.register('./sw.js')
 
-    .register('./sw.js')
+.then(()=>navigator.serviceWorker.ready)
 
-    .then(
+.then(()=>{
 
-      ()=>navigator.serviceWorker.ready
+offline='オフライン準備済';
 
-    )
+if($('offlineStatus')){
 
-    .then(()=>{
-
-      offline='オフライン準備済';
-
-      if($('offlineStatus')){
-
-        $('offlineStatus').textContent=offline;
-
-      }
-
-    })
-
-    .catch(()=>{
-
-      offline='オフライン未準備';
-
-      if($('offlineStatus')){
-
-        $('offlineStatus').textContent=offline;
-
-      }
-
-    });
-
-
-}else{
-
-  offline='オフライン未準備';
-
-  if($('offlineStatus')){
-
-    $('offlineStatus').textContent=offline;
-
-  }
+$('offlineStatus').textContent=offline;
 
 }
 
+})
+
+.catch(()=>{
+
+offline='オフライン未準備';
+
+if($('offlineStatus')){
+
+$('offlineStatus').textContent=offline;
+
+}
+
+});
+
+}else{
+
+offline='オフライン未準備';
+
+if($('offlineStatus')){
+
+$('offlineStatus').textContent=offline;
+
+}
+
+}
+
+
+/* v1.1.0 気象情報との連携 */
+
+window.CameraWeather?.start({
+
+context:()=>({
+
+location:
+
+validLocation(state.location)?
+
+state.location:
+
+null,
+
+time:currentT(),
+
+mode:state.clock,
+
+tab:state.tab,
+
+weather:state.condition.weather,
+
+sunAlt:skyAt()?.sun?.alt
+
+}),
+
+recalculate:()=>{
+
+if(
+
+state.tab==='recommend'&&
+
+!Object.keys(overrides).length
+
+){
+
+computeResult();
+
+drawResult();
+
+}
+
+},
+
+setManualWeather:value=>{
+
+state.condition.weather=value;
+
+overrides={};
+
+save();
+
+if(state.tab==='recommend'){
+
+renderRec();
+
+}
+
+toast('気象情報の天候を推奨設定に反映しました。');
+
+},
+
+openPrep:()=>go('prep')
+
+});
 
 })();
