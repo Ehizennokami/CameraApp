@@ -1,4 +1,4 @@
-const CACHE='cameraapp-v1.0.1';
+const CACHE='cameraapp-v1.0.2';
 
 const SHELL=[
   './',
@@ -9,7 +9,8 @@ const SHELL=[
   './camera-data.js',
   './presets.js',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install',e=>{
@@ -29,6 +30,7 @@ self.addEventListener('activate',e=>{
   e.waitUntil(
 
     caches.keys()
+
       .then(keys=>Promise.all(
 
         keys.filter(
@@ -39,6 +41,7 @@ self.addEventListener('activate',e=>{
         )
 
       ))
+
       .then(()=>self.clients.claim())
 
   );
