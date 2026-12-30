@@ -1,4 +1,4 @@
-const CACHE='cameraapp-v1.1.1';
+const CACHE='cameraapp-v1.1.2';
 
 const SHELL=[
   './',
